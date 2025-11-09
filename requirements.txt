@@ -1,0 +1,17 @@
+
+streamlit
+python-dotenv
+tiktoken
+
+langchain
+langchain-community
+langchain-groq
+langchain-text-splitters
+
+sentence-transformers
+qdrant-client
+
+PyMuPDF
+python-docx
+docx2txt
+

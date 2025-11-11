@@ -13,7 +13,6 @@ def count_tokens(text: str) -> int:
     return len(encoder.encode(text))
 
 def prune_chat_history_by_tokens(chat_history: List[Dict], max_total_tokens: int = 2000) -> List[Dict]:
-    """Trim chat history to stay within token limit."""
     if not chat_history:
         return []
     token_counts = [count_tokens(turn["content"]) for turn in chat_history]

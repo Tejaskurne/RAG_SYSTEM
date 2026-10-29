@@ -64,3 +64,24 @@ def db():
 def client():
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def auth_client(client):
+    r = client.post(
+        "/api/auth/signup",
+        json={"email": "a@example.com", "password": "correct-horse"},
+    )
+    assert r.status_code == 201
+    return client
+
+
+@pytest.fixture
+def other_client():
+    with TestClient(app) as test_client:
+        r = test_client.post(
+            "/api/auth/signup",
+            json={"email": "b@example.com", "password": "correct-horse"},
+        )
+        assert r.status_code == 201
+        yield test_client

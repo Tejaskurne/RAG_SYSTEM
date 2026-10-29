@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app.api import auth
+from app.api import auth, documents
 from app.db import engine, init_db
 
 
@@ -15,6 +15,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Private RAG", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(documents.router)
 
 
 @app.get("/api/health")

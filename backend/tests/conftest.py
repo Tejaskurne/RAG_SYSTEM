@@ -77,6 +77,38 @@ def auth_client(client):
 
 
 @pytest.fixture
+def make_document(db):
+    from uuid import uuid4
+
+    from app.models import Document, Job, User
+
+    def _make(filename: str, data: bytes):
+        user = User(email=f"u{uuid4().hex[:8]}@example.com", password_hash="x")
+        db.add(user)
+        db.flush()
+
+        doc_id = uuid4()
+        path = Path(STORAGE_DIR) / f"{doc_id}{Path(filename).suffix}"
+        path.write_bytes(data)
+
+        doc = Document(
+            id=doc_id,
+            user_id=user.id,
+            filename=filename,
+            mime="text/plain",
+            size_bytes=len(data),
+            storage_path=str(path),
+            status="queued",
+        )
+        job = Job(user_id=user.id, document_id=doc_id, status="queued")
+        db.add_all([doc, job])
+        db.commit()
+        return job
+
+    return _make
+
+
+@pytest.fixture
 def other_client():
     with TestClient(app) as test_client:
         r = test_client.post(

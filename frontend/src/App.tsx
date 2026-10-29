@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 
 import { api, type User } from "./api";
+import Documents from "./pages/Documents";
 import Login from "./pages/Login";
 
 function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
@@ -79,7 +80,7 @@ export default function App() {
         }
       />
       <Route element={<Shell me={me} onLogout={logout} />}>
-        <Route path="/documents" element={<Placeholder title="Documents" />} />
+        <Route path="/documents" element={<Documents />} />
         <Route path="/chat" element={<Placeholder title="Chat" />} />
       </Route>
       <Route path="*" element={<Navigate to="/documents" replace />} />

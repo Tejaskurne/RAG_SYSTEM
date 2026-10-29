@@ -14,11 +14,15 @@ async function request<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
+  const isForm = body instanceof FormData;
   const response = await fetch(path, {
     method,
     credentials: "include",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers:
+      body === undefined || isForm
+        ? undefined
+        : { "Content-Type": "application/json" },
+    body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
   });
 
   if (!response.ok) {
@@ -34,5 +38,6 @@ async function request<T>(
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  postForm: <T>(path: string, form: FormData) => request<T>("POST", path, form),
   del: <T>(path: string) => request<T>("DELETE", path),
 };

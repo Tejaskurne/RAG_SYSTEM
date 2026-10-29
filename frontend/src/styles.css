@@ -143,3 +143,64 @@ button.link {
   margin: 0;
   font-size: 14px;
 }
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.rows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.rows li > span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  margin-left: auto;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.badge.done {
+  color: #11733a;
+}
+
+.badge.failed {
+  color: var(--error);
+}
+
+.upload {
+  display: grid;
+  gap: 12px;
+}
+
+.file-picker {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.file-picker input {
+  display: block;
+  margin: 8px auto 0;
+}
+
+button.danger {
+  color: var(--error);
+}
+

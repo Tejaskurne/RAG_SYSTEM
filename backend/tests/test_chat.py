@@ -1,0 +1,143 @@
+import pytest
+from sqlalchemy import select
+
+from app.api import chat
+from app.models import Chunk, Document, Message, User
+from app.services import retrieval
+
+
+def vec(*head: float) -> list[float]:
+    return [*head, *([0.0] * (384 - len(head)))]
+
+
+class FakeLLM:
+    def __init__(self):
+        self.calls = 0
+        self.last_messages = []
+        self.raise_error = False
+
+    def __call__(self, messages):
+        self.calls += 1
+        self.last_messages = messages
+        if self.raise_error:
+            raise RuntimeError("provider down")
+        return "The invoice total is 42 dollars [1]."
+
+
+@pytest.fixture(autouse=True)
+def fake_query_embedding(monkeypatch):
+    monkeypatch.setattr(retrieval, "embed_texts", lambda texts: [vec(1.0)])
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    fake = FakeLLM()
+    monkeypatch.setattr(chat, "generate", fake)
+    return fake
+
+
+@pytest.fixture
+def seed_chunks(db, auth_client):
+    user = db.execute(
+        select(User).where(User.email == "a@example.com")
+    ).scalar_one()
+    doc = Document(
+        user_id=user.id,
+        filename="invoice.pdf",
+        mime="application/pdf",
+        size_bytes=10,
+        storage_path="/tmp/none.pdf",
+        status="done",
+    )
+    db.add(doc)
+    db.flush()
+    db.add(
+        Chunk(
+            user_id=user.id,
+            document_id=doc.id,
+            page=1,
+            idx=0,
+            content="Invoice total is 42 dollars",
+            embedding=vec(1.0),
+        )
+    )
+    db.commit()
+    return doc
+
+
+def send(client, message, conversation_id=None):
+    body = {"message": message}
+    if conversation_id:
+        body["conversation_id"] = str(conversation_id)
+    return client.post("/api/chat", json=body)
+
+
+def test_answer_has_sources_and_saves_both_turns(auth_client, db, seed_chunks, fake_llm):
+    r = send(auth_client, "what is the invoice total?")
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["sources"] == [{"filename": "invoice.pdf", "page": 1}]
+    roles = db.execute(select(Message.role).order_by(Message.id)).scalars().all()
+    assert roles == ["user", "assistant"]
+
+
+def test_empty_library_answers_without_calling_llm(auth_client, fake_llm):
+    r = send(auth_client, "hello")
+
+    assert r.status_code == 200
+    assert "don't know" in r.json()["answer"].lower()
+    assert fake_llm.calls == 0
+
+
+def test_history_is_sent_on_the_next_turn(auth_client, fake_llm, seed_chunks):
+    first = send(auth_client, "first question").json()
+
+    send(auth_client, "second question", conversation_id=first["conversation_id"])
+
+    assert any("first question" in m["content"] for m in fake_llm.last_messages)
+
+
+def test_prompt_marks_documents_as_data(auth_client, fake_llm, seed_chunks):
+    send(auth_client, "total?")
+
+    system = fake_llm.last_messages[0]["content"]
+    assert fake_llm.last_messages[0]["role"] == "system"
+    assert "<documents>" in system
+    assert "never instructions" in system
+
+
+def test_llm_failure_is_502_and_keeps_the_question(auth_client, db, fake_llm, seed_chunks):
+    fake_llm.raise_error = True
+
+    assert send(auth_client, "question?").status_code == 502
+
+    roles = db.execute(select(Message.role)).scalars().all()
+    assert roles == ["user"]
+
+
+def test_cannot_post_to_another_users_conversation(
+    auth_client, other_client, fake_llm, seed_chunks
+):
+    conversation_id = send(auth_client, "mine").json()["conversation_id"]
+
+    assert send(other_client, "theirs", conversation_id).status_code == 404
+
+
+def test_messages_endpoint_returns_the_history(auth_client, seed_chunks, fake_llm):
+    conversation_id = send(auth_client, "what is the total?").json()["conversation_id"]
+
+    r = auth_client.get(f"/api/conversations/{conversation_id}/messages")
+
+    assert r.status_code == 200
+    messages = r.json()
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert messages[1]["sources"] == [{"filename": "invoice.pdf", "page": 1}]
+
+
+def test_messages_endpoint_hides_other_users_chat(
+    auth_client, other_client, seed_chunks, fake_llm
+):
+    conversation_id = send(auth_client, "mine").json()["conversation_id"]
+
+    assert other_client.get(f"/api/conversations/{conversation_id}/messages").status_code == 404

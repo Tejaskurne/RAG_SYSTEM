@@ -18,3 +18,29 @@ class UserOut(BaseModel):
 
     id: uuid.UUID
     email: str
+
+
+class ChatIn(BaseModel):
+    conversation_id: uuid.UUID | None = None
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class SourceOut(BaseModel):
+    filename: str
+    page: int | None
+
+
+class ChatOut(BaseModel):
+    conversation_id: uuid.UUID
+    answer: str
+    sources: list[SourceOut]
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    role: str
+    content: str
+    sources: list[SourceOut] | None
+

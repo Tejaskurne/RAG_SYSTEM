@@ -22,6 +22,7 @@ services:
         condition: service_healthy
     ports: ["8000:8000"]
     volumes:
+      - ./backend:/app
       - ./data:/data
 
 volumes:

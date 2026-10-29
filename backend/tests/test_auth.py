@@ -1,0 +1,68 @@
+from sqlalchemy import select
+
+from app.models import User
+
+
+def signup(client, email="a@example.com", password="correct-horse"):
+    return client.post(
+        "/api/auth/signup", json={"email": email, "password": password}
+    )
+
+
+def test_signup_sets_cookie_and_stores_hash(client, db):
+    r = signup(client, email="A@Example.com")
+    assert r.status_code == 201
+    assert "session" in r.cookies
+    assert "httponly" in r.headers["set-cookie"].lower()
+    assert "samesite=lax" in r.headers["set-cookie"].lower()
+
+    row = db.execute(select(User)).scalar_one()
+    assert row.email == "a@example.com"
+    assert row.password_hash != "correct-horse"
+    assert row.password_hash.startswith("$argon2id$")
+
+
+def test_duplicate_email_409(client):
+    assert signup(client).status_code == 201
+    assert signup(client).status_code == 409
+
+
+def test_wrong_password_401(client):
+    signup(client)
+    client.post("/api/auth/logout")
+    r = client.post(
+        "/api/auth/login", json={"email": "a@example.com", "password": "wrong-password"}
+    )
+    assert r.status_code == 401
+
+
+def test_login_with_right_password_200(client):
+    signup(client)
+    client.post("/api/auth/logout")
+    r = client.post(
+        "/api/auth/login",
+        json={"email": "A@EXAMPLE.COM", "password": "correct-horse"},
+    )
+    assert r.status_code == 200
+    assert r.json()["email"] == "a@example.com"
+    assert "session" in r.cookies
+
+
+def test_short_password_422(client):
+    assert signup(client, password="short").status_code == 422
+
+
+def test_me_without_cookie_401(client):
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_tampered_cookie_401(client):
+    client.cookies.set("session", "not-a-real-token")
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_logout_clears_cookie(client):
+    signup(client)
+    assert client.get("/api/auth/me").status_code == 200
+    client.post("/api/auth/logout")
+    assert client.get("/api/auth/me").status_code == 401

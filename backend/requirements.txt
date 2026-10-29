@@ -5,6 +5,7 @@ psycopg[binary]==3.2.3
 pgvector==0.3.6
 pydantic==2.10.4
 pydantic-settings==2.7.0
+email-validator==2.2.0
 pyjwt==2.10.1
 argon2-cffi==23.1.0
 python-multipart==0.0.20

@@ -1,11 +1,14 @@
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import current_user
 from app.db import get_db
 from app.models import Document, Job, User
+from app.schemas import DocumentOut, JobOut
 from app.storage import MIME_TYPES, BadType, TooLarge, save_upload
 
 router = APIRouter(prefix="/api", tags=["documents"])
@@ -45,3 +48,44 @@ def upload(
         raise
 
     return {"job_id": job.id, "document_id": document.id}
+
+
+@router.get("/documents", response_model=list[DocumentOut])
+def list_documents(
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    return db.scalars(
+        select(Document)
+        .where(Document.user_id == user.id)
+        .order_by(Document.created_at.desc())
+    ).all()
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(
+    document_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    document = db.get(Document, document_id)
+    if document is None or document.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    path = Path(document.storage_path)
+    db.delete(document)
+    db.commit()
+    path.unlink(missing_ok=True)
+
+
+@router.get("/ingest/jobs/{job_id}", response_model=JobOut)
+def job_status(
+    job_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    job = db.get(Job, job_id)
+    if job is None or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+

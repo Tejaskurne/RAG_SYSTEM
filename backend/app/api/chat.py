@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth import current_user
 from app.db import get_db
 from app.models import Conversation, Message, User
-from app.schemas import ChatIn, ChatOut, MessageOut, SourceOut
+from app.schemas import ChatIn, ChatOut, ConversationOut, MessageOut, SourceOut
 from app.services.llm import generate
 from app.services.retrieval import ChunkHit, hybrid_search
 
@@ -110,3 +110,16 @@ def messages(
         .where(Message.conversation_id == conversation.id)
         .order_by(Message.id)
     ).all()
+
+
+@router.get("/conversations", response_model=list[ConversationOut])
+def conversations(
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    return db.scalars(
+        select(Conversation)
+        .where(Conversation.user_id == user.id)
+        .order_by(Conversation.created_at.desc())
+    ).all()
+

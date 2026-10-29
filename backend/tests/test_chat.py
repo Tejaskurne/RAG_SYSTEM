@@ -141,3 +141,21 @@ def test_messages_endpoint_hides_other_users_chat(
     conversation_id = send(auth_client, "mine").json()["conversation_id"]
 
     assert other_client.get(f"/api/conversations/{conversation_id}/messages").status_code == 404
+
+
+def test_conversations_are_listed_newest_first(auth_client, seed_chunks, fake_llm):
+    first = send(auth_client, "one").json()["conversation_id"]
+    second = send(auth_client, "two").json()["conversation_id"]
+
+    r = auth_client.get("/api/conversations")
+
+    assert r.status_code == 200
+    assert [c["id"] for c in r.json()] == [second, first]
+    assert r.json()[0]["title"] == "two"
+
+
+def test_conversations_are_scoped_to_the_user(auth_client, other_client, seed_chunks, fake_llm):
+    send(auth_client, "mine")
+
+    assert other_client.get("/api/conversations").json() == []
+

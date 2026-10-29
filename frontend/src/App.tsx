@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 
 import { api, type User } from "./api";
+import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
 import Login from "./pages/Login";
 
@@ -34,15 +35,6 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
         <Outlet />
       </main>
     </div>
-  );
-}
-
-function Placeholder({ title }: { title: string }) {
-  return (
-    <section className="card">
-      <h2>{title}</h2>
-      <p>Coming soon.</p>
-    </section>
   );
 }
 
@@ -81,7 +73,7 @@ export default function App() {
       />
       <Route element={<Shell me={me} onLogout={logout} />}>
         <Route path="/documents" element={<Documents />} />
-        <Route path="/chat" element={<Placeholder title="Chat" />} />
+        <Route path="/chat" element={<Chat />} />
       </Route>
       <Route path="*" element={<Navigate to="/documents" replace />} />
     </Routes>

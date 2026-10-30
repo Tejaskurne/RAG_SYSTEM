@@ -29,6 +29,8 @@ class ChatIn(BaseModel):
 class SourceOut(BaseModel):
     filename: str
     page: int | None
+    # Number used in the answer's [n] citation; old stored messages have none.
+    marker: int | None = None
 
 
 class ChatOut(BaseModel):

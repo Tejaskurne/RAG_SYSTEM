@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -9,10 +10,33 @@ from app.services.embed import embed_texts
 
 CANDIDATES = 30
 RRF_K = 60
+# Keep only word characters before stemming; the lexemes become to_tsquery syntax.
+WORD = re.compile(r"[^\w\s]")
 
 SEARCH_SQL = text(
     """
-    WITH vec AS (
+    WITH terms AS (
+        SELECT word
+        FROM unnest(tsvector_to_array(to_tsvector('english', :q))) AS word
+    ),
+    df AS (
+        SELECT t.word, (
+            SELECT count(*) FROM chunks c
+            WHERE c.user_id = :uid
+              AND c.tsv @@ to_tsquery('english', quote_literal(t.word))
+        ) AS n
+        FROM terms t
+    ),
+    -- OR-matching common words turns the keyword leg into noise, so keep the
+    -- rarest few terms only. A short query keeps all of them.
+    q AS (
+        SELECT to_tsquery(
+            'english',
+            coalesce(string_agg(quote_literal(word), ' | '), 'zzzz')
+        ) AS tsq
+        FROM (SELECT word FROM df ORDER BY n, word LIMIT 6) rare
+    ),
+    vec AS (
         SELECT id,
                row_number() OVER (ORDER BY embedding <=> CAST(:qv AS vector)) AS rn
         FROM chunks
@@ -23,12 +47,12 @@ SEARCH_SQL = text(
     kw AS (
         SELECT id,
                row_number() OVER (
-                   ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', :q)) DESC
+                   ORDER BY ts_rank_cd(tsv, q.tsq) DESC
                ) AS rn
-        FROM chunks
+        FROM chunks, q
         WHERE user_id = :uid
-          AND tsv @@ websearch_to_tsquery('english', :q)
-        ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', :q)) DESC
+          AND tsv @@ q.tsq
+        ORDER BY ts_rank_cd(tsv, q.tsq) DESC
         LIMIT :candidates
     ),
     fused AS (
@@ -36,12 +60,12 @@ SEARCH_SQL = text(
         FROM (SELECT id, rn FROM vec UNION ALL SELECT id, rn FROM kw) ranked
         GROUP BY id
     )
-    SELECT c.id, c.content, c.page, c.document_id, d.filename, f.score
+    SELECT c.id, c.idx, c.content, c.page, c.document_id, d.filename, f.score
     FROM fused f
     JOIN chunks c ON c.id = f.id
     JOIN documents d ON d.id = c.document_id
     ORDER BY f.score DESC
-    LIMIT :limit
+    LIMIT :fetch
     """
 )
 
@@ -56,6 +80,20 @@ class ChunkHit:
     score: float
 
 
+def _with_neighbours(db: Session, user_id: UUID, row) -> str:
+    # One chunk on its own often cuts the sentence that answers the question.
+    contents = db.scalars(
+        select(Chunk.content)
+        .where(
+            Chunk.user_id == user_id,
+            Chunk.document_id == row.document_id,
+            Chunk.idx.between(row.idx - 1, row.idx + 1),
+        )
+        .order_by(Chunk.idx)
+    ).all()
+    return "\n".join(contents)
+
+
 def hybrid_search(
     db: Session, user_id: UUID, query: str, limit: int = 6
 ) -> list[ChunkHit]:
@@ -68,21 +106,32 @@ def hybrid_search(
         SEARCH_SQL,
         {
             "qv": str(query_vector),
-            "q": query,
+            "q": WORD.sub(" ", query),
             "uid": user_id,
             "candidates": CANDIDATES,
             "rrf_k": RRF_K,
-            "limit": limit,
+            # Over-fetch so dropping overlapping windows can still fill the limit.
+            "fetch": limit * 2,
         },
     ).all()
-    return [
-        ChunkHit(
-            id=row.id,
-            content=row.content,
-            page=row.page,
-            document_id=row.document_id,
-            filename=row.filename,
-            score=float(row.score),
+    hits: list[ChunkHit] = []
+    seen: list[tuple[UUID, int]] = []
+    for row in rows:
+        # Neighbour windows of adjacent hits are duplicates; keep the best one.
+        if any(
+            row.document_id == document_id and abs(row.idx - idx) <= 1
+            for document_id, idx in seen
+        ):
+            continue
+        seen.append((row.document_id, row.idx))
+        hits.append(
+            ChunkHit(
+                id=row.id,
+                content=_with_neighbours(db, user_id, row),
+                page=row.page,
+                document_id=row.document_id,
+                filename=row.filename,
+                score=float(row.score),
+            )
         )
-        for row in rows
-    ]
+    return hits[:limit]

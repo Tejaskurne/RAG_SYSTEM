@@ -69,14 +69,27 @@ def test_fuses_vector_and_keyword_hits(db, seed):
     ids = [h.id for h in hits]
 
     assert ids[0] == seed.exact
-    assert seed.vector_only in ids
     assert seed.keyword_only in ids
+    # Its window overlaps the top hit's, so it is merged instead of repeated.
+    assert seed.vector_only not in ids
 
 
 def test_hits_carry_document_metadata(db, seed):
     hit = retrieval.hybrid_search(db, seed.user_a, "invoice")[0]
-    assert (hit.filename, hit.content) == ("a.txt", "quarterly invoice total")
+    assert hit.filename == "a.txt"
+    assert "quarterly invoice total" in hit.content
     assert hit.score > 0
+
+
+def test_hit_context_includes_neighbouring_chunks(db, seed):
+    hit = retrieval.hybrid_search(db, seed.user_a, "invoice")[0]
+    assert "a page about cats" in hit.content
+
+
+def test_keyword_leg_matches_any_question_term(db, seed):
+    hits = retrieval.hybrid_search(db, seed.user_a, "what is the secret number for unicorns?")
+
+    assert hits[0].id == seed.keyword_only
 
 
 def test_never_returns_another_users_chunk(db, seed):

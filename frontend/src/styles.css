@@ -216,12 +216,18 @@ button.danger {
   align-items: start;
 }
 
+/* Without this, the nowrap chat titles widen the sidebar over the conversation. */
+.chat > * {
+  min-width: 0;
+}
+
 .sidebar {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -230,6 +236,7 @@ button.danger {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 

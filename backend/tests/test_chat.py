@@ -17,13 +17,14 @@ class FakeLLM:
         self.calls = 0
         self.last_messages = []
         self.raise_error = False
+        self.answer = "The invoice total is 42 dollars [1]."
 
     def __call__(self, messages):
         self.calls += 1
         self.last_messages = messages
         if self.raise_error:
             raise RuntimeError("provider down")
-        return "The invoice total is 42 dollars [1]."
+        return self.answer
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +80,9 @@ def test_answer_has_sources_and_saves_both_turns(auth_client, db, seed_chunks, f
 
     assert r.status_code == 200
     body = r.json()
-    assert body["sources"] == [{"filename": "invoice.pdf", "page": 1}]
+    assert body["sources"] == [
+        {"filename": "invoice.pdf", "page": 1, "marker": 1}
+    ]
     roles = db.execute(select(Message.role).order_by(Message.id)).scalars().all()
     assert roles == ["user", "assistant"]
 
@@ -134,7 +137,9 @@ def test_messages_endpoint_returns_the_history(auth_client, seed_chunks, fake_ll
     assert r.status_code == 200
     messages = r.json()
     assert [m["role"] for m in messages] == ["user", "assistant"]
-    assert messages[1]["sources"] == [{"filename": "invoice.pdf", "page": 1}]
+    assert messages[1]["sources"] == [
+        {"filename": "invoice.pdf", "page": 1, "marker": 1}
+    ]
 
 
 def test_messages_endpoint_hides_other_users_chat(
@@ -182,3 +187,47 @@ def test_old_history_is_dropped_to_fit_the_budget(auth_client, fake_llm, seed_ch
     assert any(c.startswith("msg9 ") for c in sent)
     assert sent[-1] == "new question"
 
+
+
+def test_only_cited_sources_are_returned(auth_client, db, seed_chunks, fake_llm):
+    db.add(
+        Chunk(
+            user_id=seed_chunks.user_id,
+            document_id=seed_chunks.id,
+            page=2,
+            idx=5,
+            content="A second invoice fact",
+            embedding=vec(1.0),
+        )
+    )
+    db.commit()
+    fake_llm.answer = "Only the second fact matters [2]."
+
+    body = send(auth_client, "what is the invoice total?").json()
+
+    assert [s["marker"] for s in body["sources"]] == [2]
+
+
+def test_answer_without_citations_has_no_sources(auth_client, seed_chunks, fake_llm):
+    fake_llm.answer = "I don't know."
+
+    assert send(auth_client, "what is the invoice total?").json()["sources"] == []
+
+
+def test_grouped_citations_map_to_every_source(auth_client, db, seed_chunks, fake_llm):
+    db.add(
+        Chunk(
+            user_id=seed_chunks.user_id,
+            document_id=seed_chunks.id,
+            page=2,
+            idx=5,
+            content="Another invoice fact",
+            embedding=vec(1.0),
+        )
+    )
+    db.commit()
+    fake_llm.answer = "Both facts agree [1, 2]."
+
+    body = send(auth_client, "what is the invoice total?").json()
+
+    assert [s["marker"] for s in body["sources"]] == [1, 2]

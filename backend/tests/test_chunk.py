@@ -2,11 +2,24 @@ from app.services.chunk import chunk_pages
 from app.services.extract import Page
 
 
-def test_chunks_are_bounded_and_overlap():
-    chunks = chunk_pages([Page(1, "word " * 500)])
+def test_chunks_are_bounded_and_overlap_at_sentences():
+    text = " ".join(f"This is sentence number {i} with some words." for i in range(120))
+    chunks = chunk_pages([Page(1, text)])
+
     assert len(chunks) > 1
     assert all(len(c.content) <= 800 for c in chunks)
-    assert chunks[1].content[:150] == chunks[0].content[-150:]
+    assert all(c.content.endswith(".") for c in chunks)
+    # The next chunk repeats a whole sentence from the previous chunk.
+    assert chunks[1].content.split(". ")[0] in chunks[0].content
+
+
+def test_chunk_boundaries_do_not_split_words():
+    chunks = chunk_pages([Page(1, "word " * 500)])
+
+    assert len(chunks) > 1
+    assert all(len(c.content) <= 800 for c in chunks)
+    assert all(c.content.startswith("word") for c in chunks)
+    assert all(c.content.endswith("word") for c in chunks)
 
 
 def test_index_is_continuous_across_pages():

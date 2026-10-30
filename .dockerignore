@@ -1,0 +1,12 @@
+.git
+.env
+data
+docs
+temp
+.superpowers
+frontend/node_modules
+frontend/dist
+**/__pycache__
+*.pyc
+.pytest_cache
+graphify-out

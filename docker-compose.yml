@@ -15,14 +15,29 @@ services:
       retries: 20
 
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: rag-app
     env_file: .env
     depends_on:
       db:
         condition: service_healthy
     ports: ["8000:8000"]
     volumes:
-      - ./backend:/app
+      - ./data:/data
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: rag-app
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
       - ./data:/data
 
 volumes:

@@ -66,3 +66,40 @@ def test_logout_clears_cookie(client):
     assert client.get("/api/auth/me").status_code == 200
     client.post("/api/auth/logout")
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_too_many_failed_logins_are_blocked(client):
+    signup(client)
+    client.post("/api/auth/logout")
+    for _ in range(5):
+        r = client.post(
+            "/api/auth/login",
+            json={"email": "a@example.com", "password": "wrong-password"},
+        )
+        assert r.status_code == 401
+
+    r = client.post(
+        "/api/auth/login",
+        json={"email": "a@example.com", "password": "correct-horse"},
+    )
+    assert r.status_code == 429
+
+
+def test_successful_login_clears_failures(client):
+    signup(client)
+    client.post("/api/auth/logout")
+    for _ in range(4):
+        client.post(
+            "/api/auth/login",
+            json={"email": "a@example.com", "password": "wrong-password"},
+        )
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "a@example.com", "password": "correct-horse"},
+    ).status_code == 200
+
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "a@example.com", "password": "wrong-password"},
+    ).status_code == 401
+

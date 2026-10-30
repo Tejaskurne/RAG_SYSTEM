@@ -22,14 +22,15 @@ Open http://localhost:8000, sign up, upload a document, then use Chat.
 | `JWT_SECRET` | random 64 hex chars; changing it logs everyone out |
 | `OPENROUTER_API_KEY` | your OpenRouter key; without it chat answers fail with 502 |
 | `LLM_MODEL` | OpenRouter model id, default `google/gemma-4-26b-a4b-it` |
-| `STORAGE_DIR` | uploads inside the container; `/data` is the mounted folder |
+| `STORAGE_DIR` | uploads inside the container; `/data` is the mounted volume |
+| `COOKIE_SECURE` | set `true` when serving over HTTPS |
 
 ## Data
 
-- `./data` — uploaded files, one folder per user id.
+- `uploads` Docker volume — uploaded files, one folder per user id.
 - `pgdata` Docker volume — users, chunks, embeddings, chats.
 
-`docker compose down` keeps both. `docker compose down -v` deletes the database.
+`docker compose down` keeps both. `docker compose down -v` deletes everything.
 
 ## Tests and development
 
@@ -38,8 +39,15 @@ docker compose run --rm backend pytest -q
 cd frontend && npm install && npm run dev   # http://localhost:5173, proxies /api to :8000
 ```
 
+To ingest faster, run more workers (the queue is safe for it):
+
+```bash
+docker compose up -d --scale worker=3
+```
+
 ## Limits
 
 - A PDF must have a text layer. Scanned PDFs fail with "no extractable text".
 - No OCR, images, website import, password reset, sharing or streaming.
+- Logins lock for 15 minutes after 5 failures per email and client.
 - Ingestion runs in the worker service; jobs retry twice before failing.

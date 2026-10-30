@@ -1,20 +1,36 @@
 import logging
 import time
 
-from app.db import SessionLocal
+from app.db import SessionLocal, init_db
 from app.services.pipeline import claim_job, process_job
 
 log = logging.getLogger("worker")
 POLL_SECONDS = 2
+ERROR_BACKOFF = 5
 
 
 def main() -> None:
     while True:
-        with SessionLocal() as db:
-            job = claim_job(db)
+        try:
+            init_db()
+            break
+        except Exception:  # noqa: BLE001 - DB may not be ready yet
+            log.exception("could not initialise the schema; retrying")
+            time.sleep(ERROR_BACKOFF)
+
+    while True:
+        try:
+            with SessionLocal() as db:
+                job = claim_job(db)
+        except Exception:  # noqa: BLE001 - the worker must never die
+            log.exception("could not claim a job; retrying")
+            time.sleep(ERROR_BACKOFF)
+            continue
+
         if job is None:
             time.sleep(POLL_SECONDS)
             continue
+
         try:
             process_job(job.id)
         except Exception:  # noqa: BLE001 - keep the worker alive

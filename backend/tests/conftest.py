@@ -30,6 +30,7 @@ with psycopg.connect(_admin_dsn, autocommit=True) as _conn:
     if not exists:
         _conn.execute(f'CREATE DATABASE "{_url.database}"')
 
+from app.api import auth as auth_api  # noqa: E402
 from app.db import SessionLocal, engine, init_db  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -49,6 +50,7 @@ def clean_db(prepared_db):
                 "RESTART IDENTITY CASCADE"
             )
         )
+    auth_api.FAILURES.clear()
     shutil.rmtree(STORAGE_DIR, ignore_errors=True)
     Path(STORAGE_DIR).mkdir(parents=True, exist_ok=True)
     yield
@@ -117,3 +119,4 @@ def other_client():
         )
         assert r.status_code == 201
         yield test_client
+

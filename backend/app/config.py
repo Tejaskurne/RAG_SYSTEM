@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     llm_model: str = "openrouter/auto"
     storage_dir: Path = Path("/data")
     upload_max_bytes: int = 25 * 1024 * 1024
+    cookie_secure: bool = False
 
 
 settings = Settings()

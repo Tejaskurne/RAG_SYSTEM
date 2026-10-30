@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.models import Chunk
 from app.services.embed import embed_texts
 
 CANDIDATES = 30
@@ -58,6 +59,10 @@ class ChunkHit:
 def hybrid_search(
     db: Session, user_id: UUID, query: str, limit: int = 6
 ) -> list[ChunkHit]:
+    # Skip the model load when the user has nothing to search.
+    if db.scalar(select(Chunk.id).where(Chunk.user_id == user_id).limit(1)) is None:
+        return []
+
     query_vector = embed_texts([query])[0]
     rows = db.execute(
         SEARCH_SQL,

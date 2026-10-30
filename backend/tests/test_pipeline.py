@@ -82,6 +82,7 @@ def test_transient_error_requeues_then_fails(db, make_document, monkeypatch):
     first = db.get(Job, job.id)
     assert (first.status, first.attempts) == ("queued", 1)
     assert first.error == "boom"
+    assert first.finished_at is None
 
     run_job(db, job.id)
     db.expire_all()
@@ -110,6 +111,34 @@ def test_claim_sets_running_and_returns_none_when_empty(db, make_document):
 def test_job_not_claimed_beyond_third_attempt(db, make_document):
     job = make_document("a.txt", b"text " * 20)
     db.get(Job, job.id).attempts = 3
+    db.commit()
+
+    assert pipeline.claim_job(db) is None
+
+
+
+def test_stale_running_job_is_reclaimed(db, make_document):
+    from datetime import datetime, timedelta, timezone
+
+    job = make_document("a.txt", b"text " * 20)
+    row = db.get(Job, job.id)
+    row.status = "running"
+    row.attempts = 1
+    row.started_at = datetime.now(timezone.utc) - timedelta(minutes=15)
+    db.commit()
+
+    claimed = pipeline.claim_job(db)
+
+    db.expire_all()
+    assert claimed.id == job.id
+    assert db.get(Job, job.id).attempts == 2
+
+
+def test_recent_running_job_is_not_reclaimed(db, make_document):
+    job = make_document("a.txt", b"text " * 20)
+    row = db.get(Job, job.id)
+    row.status = "running"
+    row.attempts = 1
     db.commit()
 
     assert pipeline.claim_job(db) is None

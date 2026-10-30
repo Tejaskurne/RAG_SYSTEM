@@ -13,6 +13,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
 
   backend:
     build:
@@ -25,7 +26,8 @@ services:
         condition: service_healthy
     ports: ["8000:8000"]
     volumes:
-      - ./data:/data
+      - uploads:/data
+    restart: unless-stopped
 
   worker:
     build:
@@ -38,7 +40,9 @@ services:
       db:
         condition: service_healthy
     volumes:
-      - ./data:/data
+      - uploads:/data
+    restart: unless-stopped
 
 volumes:
   pgdata:
+  uploads:

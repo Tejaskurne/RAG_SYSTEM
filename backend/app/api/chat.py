@@ -14,6 +14,7 @@ from app.services.retrieval import ChunkHit, hybrid_search
 router = APIRouter(prefix="/api", tags=["chat"])
 
 HISTORY_LIMIT = 10
+HISTORY_CHAR_BUDGET = 8000
 NO_ANSWER = "I don't know based on the documents you uploaded."
 
 SYSTEM_PROMPT = (
@@ -62,7 +63,17 @@ def chat(
             .order_by(Message.id.desc())
             .limit(HISTORY_LIMIT)
         ).all()
-    )[::-1]
+    )
+
+    # Drop the oldest turns until the prompt fits the history budget.
+    kept: list[Message] = []
+    used = 0
+    for message in history:
+        if kept and used + len(message.content) > HISTORY_CHAR_BUDGET:
+            break
+        kept.append(message)
+        used += len(message.content)
+    history = kept[::-1]
 
     hits = hybrid_search(db, user.id, body.message)
 

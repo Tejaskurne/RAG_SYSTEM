@@ -46,6 +46,8 @@ class Conversation(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    __table_args__ = (Index("ix_conversations_user_id", "user_id"),)
+
 
 class Message(Base):
     __tablename__ = "messages"
@@ -58,10 +60,12 @@ class Message(Base):
     )
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    sources: Mapped[dict | None] = mapped_column(JSONB)
+    sources: Mapped[list | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+    __table_args__ = (Index("ix_messages_conversation_id", "conversation_id"),)
 
 
 class Document(Base):
@@ -115,6 +119,7 @@ class Chunk(Base):
         ),
         Index("ix_chunks_tsv_gin", "tsv", postgresql_using="gin"),
         Index("ix_chunks_user_id", "user_id"),
+        Index("ix_chunks_document_id", "document_id"),
     )
 
 

@@ -14,13 +14,20 @@ from app.services.extract import NoTextError, extract
 MAX_ATTEMPTS = 3
 EMBED_BATCH = 32
 INSERT_BATCH = 100
+STALE_AFTER = "10 minutes"
 
 CLAIM_SQL = text(
     """
     UPDATE jobs SET status = 'running', started_at = now(), attempts = attempts + 1
     WHERE id = (
         SELECT id FROM jobs
-        WHERE status = 'queued' AND attempts < :max_attempts
+        WHERE (
+                status = 'queued'
+                OR (status = 'running' AND started_at < now() - interval '"""
+    + STALE_AFTER
+    + """')
+              )
+          AND attempts < :max_attempts
         ORDER BY created_at
         FOR UPDATE SKIP LOCKED
         LIMIT 1
@@ -39,10 +46,14 @@ def claim_job(db: Session) -> Job | None:
     return db.get(Job, row[0])
 
 
-def _finish(db: Session, job: Job, document: Document, status: str, error: str | None) -> None:
+def _finish(
+    db: Session, job: Job, document: Document, status: str, error: str | None
+) -> None:
     job.status = status
     job.error = error
-    job.finished_at = datetime.now(timezone.utc)
+    job.finished_at = (
+        datetime.now(timezone.utc) if status in ("done", "failed") else None
+    )
     document.status = status
     db.commit()
 
@@ -58,24 +69,27 @@ def process_job(job_id: UUID) -> None:
             pages = extract(Path(document.storage_path))
             chunks = chunk_pages(pages)
 
-            vectors: list[list[float]] = []
-            for start in range(0, len(chunks), EMBED_BATCH):
-                batch = chunks[start : start + EMBED_BATCH]
-                vectors.extend(embed_texts([c.content for c in batch]))
+            for start in range(0, len(chunks), INSERT_BATCH):
+                batch = chunks[start : start + INSERT_BATCH]
 
-            rows = [
-                Chunk(
-                    user_id=document.user_id,
-                    document_id=document.id,
-                    page=chunk.page,
-                    idx=chunk.idx,
-                    content=chunk.content,
-                    embedding=vector,
+                vectors: list[list[float]] = []
+                for offset in range(0, len(batch), EMBED_BATCH):
+                    part = batch[offset : offset + EMBED_BATCH]
+                    vectors.extend(embed_texts([c.content for c in part]))
+
+                db.add_all(
+                    [
+                        Chunk(
+                            user_id=document.user_id,
+                            document_id=document.id,
+                            page=chunk.page,
+                            idx=chunk.idx,
+                            content=chunk.content,
+                            embedding=vector,
+                        )
+                        for chunk, vector in zip(batch, vectors, strict=True)
+                    ]
                 )
-                for chunk, vector in zip(chunks, vectors, strict=True)
-            ]
-            for start in range(0, len(rows), INSERT_BATCH):
-                db.add_all(rows[start : start + INSERT_BATCH])
                 db.flush()
 
             _finish(db, job, document, "done", None)

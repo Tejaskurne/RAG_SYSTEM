@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 from sqlalchemy import select
 
@@ -158,4 +160,25 @@ def test_conversations_are_scoped_to_the_user(auth_client, other_client, seed_ch
     send(auth_client, "mine")
 
     assert other_client.get("/api/conversations").json() == []
+
+
+
+def test_old_history_is_dropped_to_fit_the_budget(auth_client, fake_llm, seed_chunks, db):
+    conversation_id = send(auth_client, "start").json()["conversation_id"]
+    for i in range(10):
+        db.add(
+            Message(
+                conversation_id=uuid.UUID(conversation_id),
+                role="user" if i % 2 == 0 else "assistant",
+                content=f"msg{i} " + "y" * 3000,
+            )
+        )
+    db.commit()
+
+    send(auth_client, "new question", conversation_id=conversation_id)
+
+    sent = [m["content"] for m in fake_llm.last_messages if m["role"] != "system"]
+    assert not any(c.startswith("msg0 ") for c in sent)
+    assert any(c.startswith("msg9 ") for c in sent)
+    assert sent[-1] == "new question"
 

@@ -63,3 +63,11 @@ def test_upload_belongs_to_the_logged_in_user(auth_client, db):
     doc = db.execute(select(Document)).scalar_one()
     user = db.execute(select(User)).scalar_one()
     assert doc.user_id == user.id
+
+
+def test_long_filename_is_truncated_but_keeps_the_extension(auth_client, db):
+    assert upload(auth_client, name="a" * 300 + ".txt").status_code == 202
+    doc = db.execute(select(Document)).scalar_one()
+    assert len(doc.filename) == 255
+    assert doc.filename.endswith(".txt")
+

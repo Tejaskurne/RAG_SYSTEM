@@ -32,7 +32,8 @@ class StoredFile:
 
 
 def display_name(filename: str | None) -> str:
-    return Path((filename or "").replace("\\", "/")).name
+    name = Path((filename or "").replace("\\", "/")).name
+    return name[-255:]
 
 
 def save_upload(

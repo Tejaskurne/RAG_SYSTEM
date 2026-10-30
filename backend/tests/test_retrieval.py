@@ -90,3 +90,16 @@ def test_limit_is_respected(db, seed):
 
 def test_empty_library_returns_empty(db):
     assert retrieval.hybrid_search(db, uuid.uuid4(), "anything") == []
+
+
+def test_empty_library_does_not_load_the_model(db, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        retrieval,
+        "embed_texts",
+        lambda texts: calls.append(texts) or [vec(1.0)],
+    )
+
+    assert retrieval.hybrid_search(db, uuid.uuid4(), "anything") == []
+    assert calls == []
+

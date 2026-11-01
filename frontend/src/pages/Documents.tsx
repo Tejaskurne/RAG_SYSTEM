@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 
 import { api } from "../api";
 import UploadCard from "../components/UploadCard";
+import type { ShellContext } from "../types";
 
 type Doc = {
   id: string;
@@ -11,6 +13,7 @@ type Doc = {
 };
 
 export default function Documents() {
+  const { openSidebar } = useOutletContext<ShellContext>();
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [error, setError] = useState("");
 
@@ -38,31 +41,50 @@ export default function Documents() {
   }
 
   return (
-    <section className="card">
-      <h2>Documents</h2>
-      <p className="muted">Only you can see these files and the answers from them.</p>
+    <div className="page">
+      <header className="page-header">
+        <button
+          className="menu-button"
+          onClick={openSidebar}
+          aria-label="Open sidebar"
+        >
+          ☰
+        </button>
+        <h1 className="page-title">Documents</h1>
+      </header>
 
-      <UploadCard onFinished={load} />
+      <div className="page-scroll">
+        <div className="page-inner">
+          <section className="card">
+            <h2>Your documents</h2>
+            <p className="muted">
+              Only you can see these files and the answers from them.
+            </p>
 
-      {error && <p className="error">{error}</p>}
+            <UploadCard onFinished={load} />
 
-      {docs === null ? (
-        <p className="muted">Loading…</p>
-      ) : docs.length === 0 ? (
-        <p className="muted">No documents yet.</p>
-      ) : (
-        <ul className="rows">
-          {docs.map((doc) => (
-            <li key={doc.id}>
-              <span>{doc.filename}</span>
-              <span className={`badge ${doc.status}`}>{doc.status}</span>
-              <button className="link danger" onClick={() => remove(doc)}>
-                Delete
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+            {error && <p className="error">{error}</p>}
+
+            {docs === null ? (
+              <p className="muted">Loading…</p>
+            ) : docs.length === 0 ? (
+              <p className="muted">No documents yet.</p>
+            ) : (
+              <ul className="rows">
+                {docs.map((doc) => (
+                  <li key={doc.id}>
+                    <span>{doc.filename}</span>
+                    <span className={`badge ${doc.status}`}>{doc.status}</span>
+                    <button className="link danger" onClick={() => remove(doc)}>
+                      Delete
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }

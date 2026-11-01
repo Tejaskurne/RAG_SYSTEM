@@ -1,18 +1,25 @@
-import Sources, { type Source } from "./Sources";
+import Sources from "./Sources";
+import type { ChatMessage } from "../types";
 
-export type ChatMessage = {
-  id: string;
-  role: string;
-  content: string;
-  sources?: Source[] | null;
-};
-
-export default function Message({ message }: { message: ChatMessage }) {
+export default function Message({
+  message,
+  onEdit,
+}: {
+  message: ChatMessage;
+  onEdit?: (message: ChatMessage) => void;
+}) {
   return (
     <div className={`message ${message.role}`}>
       <div className="bubble">{message.content}</div>
+
       {message.role === "assistant" && message.sources && (
         <Sources sources={message.sources} />
+      )}
+
+      {message.role === "user" && onEdit && typeof message.id === "number" && (
+        <button className="edit-button" onClick={() => onEdit(message)}>
+          Edit
+        </button>
       )}
     </div>
   );

@@ -231,3 +231,75 @@ def test_grouped_citations_map_to_every_source(auth_client, db, seed_chunks, fak
     body = send(auth_client, "what is the invoice total?").json()
 
     assert [s["marker"] for s in body["sources"]] == [1, 2]
+
+
+def test_delete_conversation_removes_it(auth_client, seed_chunks, fake_llm):
+    conversation_id = send(auth_client, "one").json()["conversation_id"]
+
+    assert auth_client.delete(f"/api/conversations/{conversation_id}").status_code == 204
+    assert auth_client.get("/api/conversations").json() == []
+    assert auth_client.get(f"/api/conversations/{conversation_id}/messages").status_code == 404
+
+
+def test_cannot_delete_another_users_conversation(
+    auth_client, other_client, seed_chunks, fake_llm
+):
+    conversation_id = send(auth_client, "mine").json()["conversation_id"]
+
+    assert other_client.delete(f"/api/conversations/{conversation_id}").status_code == 404
+
+
+def test_editing_a_question_replaces_it_and_later_turns(
+    auth_client, seed_chunks, fake_llm
+):
+    first = send(auth_client, "first question").json()
+    send(auth_client, "second question", first["conversation_id"])
+    question_id = auth_client.get(
+        f"/api/conversations/{first['conversation_id']}/messages"
+    ).json()[0]["id"]
+
+    fake_llm.answer = "edited answer [1]."
+    response = auth_client.post(
+        "/api/chat",
+        json={
+            "conversation_id": first["conversation_id"],
+            "message": "edited question",
+            "edit_message_id": question_id,
+        },
+    )
+
+    assert response.status_code == 200
+    messages = auth_client.get(
+        f"/api/conversations/{first['conversation_id']}/messages"
+    ).json()
+    assert [m["content"] for m in messages] == ["edited question", "edited answer [1]."]
+    assert auth_client.get("/api/conversations").json()[0]["title"] == "edited question"
+
+
+def test_editing_another_users_question_is_not_found(
+    auth_client, other_client, seed_chunks, fake_llm
+):
+    conversation_id = send(auth_client, "mine").json()["conversation_id"]
+    question_id = auth_client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    ).json()[0]["id"]
+
+    response = other_client.post(
+        "/api/chat",
+        json={
+            "conversation_id": conversation_id,
+            "message": "hijack",
+            "edit_message_id": question_id,
+        },
+    )
+
+    assert response.status_code == 404
+
+
+def test_editing_without_a_conversation_is_rejected(auth_client, fake_llm, seed_chunks):
+    response = auth_client.post(
+        "/api/chat",
+        json={"message": "edited", "edit_message_id": 1},
+    )
+
+    assert response.status_code == 400

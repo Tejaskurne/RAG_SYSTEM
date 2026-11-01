@@ -24,6 +24,8 @@ class UserOut(BaseModel):
 class ChatIn(BaseModel):
     conversation_id: uuid.UUID | None = None
     message: str = Field(min_length=1, max_length=4000)
+    # When set, this user question and every later turn are replaced by `message`.
+    edit_message_id: int | None = None
 
 
 class SourceOut(BaseModel):

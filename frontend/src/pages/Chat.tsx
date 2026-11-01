@@ -1,156 +1,257 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { useNavigate, useOutletContext, useParams } from "react-router-dom";
 
 import { api } from "../api";
-import Message, { type ChatMessage } from "../components/Message";
-
-type Conversation = { id: string; title: string; created_at: string };
+import Message from "../components/Message";
+import type { ChatMessage, ShellContext, Source } from "../types";
 
 type ChatResponse = {
   conversation_id: string;
   answer: string;
-  sources: { filename: string; page: number | null }[];
+  sources: Source[];
 };
 
 export default function Chat() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const { conversationId } = useParams();
+  const activeId = conversationId ?? null;
+  const navigate = useNavigate();
+  const { reloadConversations, openSidebar } = useOutletContext<ShellContext>();
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
-
-  async function loadConversations() {
-    try {
-      setConversations(await api.get<Conversation[]>("/api/conversations"));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load chats");
-    }
-  }
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    void loadConversations().finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
-  async function open(conversation: Conversation) {
-    setActiveId(conversation.id);
+    let alive = true;
     setError("");
+    setEditingId(null);
+    setInput("");
+    if (inputRef.current) inputRef.current.style.height = "auto";
+
+    if (!activeId) {
+      setMessages([]);
+      return;
+    }
+
     setLoading(true);
-    try {
-      setMessages(
-        await api.get<ChatMessage[]>(
-          `/api/conversations/${conversation.id}/messages`,
-        ),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load the chat");
-    } finally {
-      setLoading(false);
-    }
+    api
+      .get<ChatMessage[]>(`/api/conversations/${activeId}/messages`)
+      .then((loaded) => {
+        if (alive) setMessages(loaded);
+      })
+      .catch((err) => {
+        if (alive) {
+          setMessages([]);
+          setError(
+            err instanceof Error ? err.message : "Could not load the chat",
+          );
+        }
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [activeId]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, busy]);
+
+  function grow(event: ChangeEvent<HTMLTextAreaElement>) {
+    setInput(event.target.value);
+    event.target.style.height = "auto";
+    event.target.style.height = `${Math.min(event.target.scrollHeight, 200)}px`;
   }
 
-  function newChat() {
-    setActiveId(null);
-    setMessages([]);
+  function resetComposer() {
+    setInput("");
+    setEditingId(null);
+    if (inputRef.current) inputRef.current.style.height = "auto";
+  }
+
+  function startEdit(message: ChatMessage) {
+    if (busy || typeof message.id !== "number") return;
+    setEditingId(message.id);
+    setInput(message.content);
     setError("");
+    requestAnimationFrame(() => {
+      const field = inputRef.current;
+      if (!field) return;
+      field.focus();
+      field.style.height = "auto";
+      field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
+  async function send(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
 
+    const wasEditing = editingId;
+    const previous = messages;
+    const base =
+      wasEditing === null
+        ? previous
+        : previous.filter((message) => Number(message.id) < wasEditing);
+    const localUser: ChatMessage = {
+      id: `local-user-${Date.now()}`,
+      role: "user",
+      content: text,
+    };
+
     setBusy(true);
     setError("");
-    setInput("");
-    setMessages((prev) => [
-      ...prev,
-      { id: `local-user-${Date.now()}`, role: "user", content: text },
-    ]);
+    resetComposer();
+    setMessages([...base, localUser]);
 
     try {
       const result = await api.post<ChatResponse>("/api/chat", {
         message: text,
         conversation_id: activeId,
+        edit_message_id: wasEditing ?? undefined,
       });
-      setActiveId(result.conversation_id);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `local-assistant-${Date.now()}`,
-          role: "assistant",
-          content: result.answer,
-          sources: result.sources,
-        },
-      ]);
-      void loadConversations();
+      const assistant: ChatMessage = {
+        id: `local-assistant-${Date.now()}`,
+        role: "assistant",
+        content: result.answer,
+        sources: result.sources,
+      };
+      setMessages([...base, localUser, assistant]);
+      void reloadConversations();
+
+      if (!activeId) {
+        // The route change loads the saved turn with its real ids.
+        navigate(`/chat/${result.conversation_id}`, { replace: true });
+        return;
+      }
+
+      // Swap optimistic turns for saved ones so they can be edited immediately.
+      try {
+        setMessages(
+          await api.get<ChatMessage[]>(`/api/conversations/${activeId}/messages`),
+        );
+      } catch {
+        // Keep the optimistic turns; ids return on the next reload.
+      }
     } catch (err) {
+      setMessages(previous);
+      setInput(text);
+      setEditingId(wasEditing);
       setError(err instanceof Error ? err.message : "Could not send the message");
-      void loadConversations();
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <div className="chat">
-      <aside className="sidebar">
-        <button onClick={newChat}>New chat</button>
-        {conversations.length === 0 ? (
-          <p className="muted small">No chats yet.</p>
-        ) : (
-          <ul>
-            {conversations.map((conversation) => (
-              <li key={conversation.id}>
-                <button
-                  className={`chat-link ${conversation.id === activeId ? "active" : ""}`}
-                  onClick={() => open(conversation)}
-                >
-                  {conversation.title}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </aside>
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void send();
+    }
+  }
 
-      <section className="conversation">
-        <div className="messages">
+  const title =
+    messages.find((message) => message.role === "user")?.content ?? "New chat";
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <button
+          className="menu-button"
+          onClick={openSidebar}
+          aria-label="Open sidebar"
+        >
+          ☰
+        </button>
+        <h1 className="page-title" title={title}>
+          {title}
+        </h1>
+      </header>
+
+      <div className="chat-scroll">
+        <div className="chat-content">
           {loading ? (
             <p className="muted">Loading…</p>
           ) : messages.length === 0 ? (
-            <p className="muted">
-              Ask a question about your documents. Answers cite the pages they
-              used.
-            </p>
+            <div className="empty-state">
+              <h2>How can I help?</h2>
+              <p className="muted">
+                Ask a question about your uploaded documents.
+              </p>
+            </div>
           ) : (
             messages.map((message) => (
-              <Message key={message.id} message={message} />
+              <Message key={message.id} message={message} onEdit={startEdit} />
             ))
           )}
+
+          {busy && (
+            <div className="message assistant">
+              <div className="typing" aria-label="Thinking">
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          )}
+
           <div ref={endRef} />
         </div>
+      </div>
 
-        {error && <p className="error">{error}</p>}
+      <form className="composer-wrap" onSubmit={send}>
+        <div className="composer-inner">
+          {editingId !== null && (
+            <div className="editing-pill">
+              <span>Editing an earlier question</span>
+              <button type="button" className="link" onClick={resetComposer}>
+                Cancel
+              </button>
+            </div>
+          )}
 
-        <form className="composer" onSubmit={send}>
-          <input
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder={busy ? "Waiting for the answer…" : "Ask about your documents"}
-            disabled={busy}
-            maxLength={4000}
-          />
-          <button type="submit" disabled={busy || input.trim() === ""}>
-            {busy ? "Thinking…" : "Send"}
-          </button>
-        </form>
-      </section>
+          {error && <p className="error">{error}</p>}
+
+          <div className="composer">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              value={input}
+              onChange={grow}
+              onKeyDown={onKeyDown}
+              placeholder="Ask about your documents..."
+              aria-label="Message"
+              maxLength={4000}
+              disabled={busy}
+            />
+            <button
+              className="send"
+              type="submit"
+              disabled={busy || input.trim() === ""}
+              aria-label="Send message"
+            >
+              {busy ? "…" : "↑"}
+            </button>
+          </div>
+        </div>
+      </form>
     </div>
   );
 }

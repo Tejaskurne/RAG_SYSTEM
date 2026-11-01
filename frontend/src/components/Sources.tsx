@@ -1,8 +1,4 @@
-export type Source = {
-  filename: string;
-  page: number | null;
-  marker?: number | null;
-};
+import type { Source } from "../types";
 
 export default function Sources({ sources }: { sources: Source[] }) {
   if (sources.length === 0) return null;

@@ -18,6 +18,7 @@ import type { Conversation, ShellContext } from "./types";
 function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [drawer, setDrawer] = useState(false);
+  const [error, setError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -36,13 +37,20 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
 
   useEffect(() => {
     setDrawer(false);
+    setError("");
   }, [location.pathname]);
 
   if (!me) return <Navigate to="/login" replace />;
 
   async function remove(conversation: Conversation) {
     if (!window.confirm(`Delete "${conversation.title}"?`)) return;
-    await api.del(`/api/conversations/${conversation.id}`).catch(() => undefined);
+    try {
+      await api.del(`/api/conversations/${conversation.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete the chat");
+      return;
+    }
+    setError("");
     await reloadConversations();
     if (location.pathname === `/chat/${conversation.id}`) navigate("/chat");
   }
@@ -67,6 +75,11 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
 
         <div className="sidebar-history">
           <p className="sidebar-label">Chats</p>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
           {conversations.length === 0 ? (
             <p className="muted small">No chats yet.</p>
           ) : (

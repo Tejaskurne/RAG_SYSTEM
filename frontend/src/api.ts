@@ -1,14 +1,5 @@
 export type User = { id: string; email: string };
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 async function request<T>(
   method: string,
   path: string,
@@ -28,7 +19,7 @@ async function request<T>(
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     const detail = typeof data.detail === "string" ? data.detail : response.statusText;
-    throw new ApiError(response.status, detail);
+    throw new Error(detail);
   }
 
   if (response.status === 204) return undefined as T;

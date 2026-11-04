@@ -1,7 +1,10 @@
+import zipfile
+
 import fitz
 import pytest
 from docx import Document as Docx
 
+from app.services import extract as extract_module
 from app.services.extract import NoTextError, extract
 
 
@@ -48,6 +51,16 @@ def test_docx_paragraphs(tmp_path):
     assert pages[0].page is None
     assert "alpha" in pages[0].text
     assert "beta" in pages[0].text
+
+
+def test_docx_that_expands_too_far_is_rejected(tmp_path, monkeypatch):
+    path = tmp_path / "bomb.docx"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"x" * 4096)
+    monkeypatch.setattr(extract_module, "DOCX_EXPANDED_LIMIT", 1024)
+
+    with pytest.raises(ValueError, match="expands beyond"):
+        extract(path)
 
 
 def test_txt_reads_text(tmp_path):

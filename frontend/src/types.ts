@@ -18,6 +18,7 @@ export type ChatMessage = {
 };
 
 export type ShellContext = {
+  conversations: Conversation[];
   reloadConversations: () => Promise<void>;
   openSidebar: () => void;
 };

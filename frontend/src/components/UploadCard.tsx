@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
 
 import { api } from "../api";
 
@@ -13,6 +19,27 @@ type Job = { status: string; error: string | null };
 
 const POLL_MS = 1500;
 const MAX_POLLS = 80; // ~2 minutes
+
+function FileUpIcon() {
+  return (
+    <svg
+      width="38"
+      height="38"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M12 17v-5" />
+      <path d="m9.5 14.5 2.5-2.5 2.5 2.5" />
+    </svg>
+  );
+}
 
 export default function UploadCard({ onFinished }: { onFinished: () => void }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -54,11 +81,8 @@ export default function UploadCard({ onFinished }: { onFinished: () => void }) {
     onFinished();
   }
 
-  async function handleFiles(event: ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-
-    for (const file of Array.from(files)) {
+  async function uploadFiles(files: File[]) {
+    for (const file of files) {
       const key = `${Date.now()}-${file.name}`;
       setUploads((prev) => [{ key, name: file.name, status: "uploading" }, ...prev]);
 
@@ -79,24 +103,45 @@ export default function UploadCard({ onFinished }: { onFinished: () => void }) {
         });
       }
     }
+  }
 
+  function handleFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+    void uploadFiles(Array.from(files));
     event.target.value = "";
+  }
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    if (event.dataTransfer.files.length > 0) {
+      void uploadFiles(Array.from(event.dataTransfer.files));
+    }
   }
 
   return (
     <div className="upload">
-      <label className="file-picker">
-        <span>Upload PDF, DOCX or TXT</span>
+      <label
+        className="dropzone"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={handleDrop}
+      >
         <input
           type="file"
           accept=".pdf,.docx,.txt"
           multiple
           onChange={handleFiles}
         />
+        <span className="dropzone-icon">
+          <FileUpIcon />
+        </span>
+        <span className="dropzone-title">Add files to your private index</span>
+        <span className="dropzone-types">PDF · DOCX · TXT</span>
+        <span className="dropzone-button">Choose files</span>
       </label>
 
       {uploads.length > 0 && (
-        <ul className="rows">
+        <ul className="rows upload-list">
           {uploads.map((upload) => (
             <li key={upload.key}>
               <span>{upload.name}</span>

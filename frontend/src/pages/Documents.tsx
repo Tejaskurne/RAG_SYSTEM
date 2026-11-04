@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 
 import { api } from "../api";
 import UploadCard from "../components/UploadCard";
@@ -52,7 +52,7 @@ export default function Documents() {
 
   return (
     <div className="page">
-      <header className="page-header">
+      <header className="page-header docs-header">
         <button
           className="menu-button"
           onClick={openSidebar}
@@ -60,25 +60,37 @@ export default function Documents() {
         >
           ☰
         </button>
-        <h1 className="page-title">Documents</h1>
       </header>
 
       <div className="page-scroll">
-        <div className="page-inner">
-          <section className="card">
-            <h2>Your documents</h2>
-            <p className="muted">
-              Only you can see these files and the answers from them.
-            </p>
+        <div className="docs-inner">
+          <h1 className="docs-title">Your documents</h1>
+          <p className="docs-subtitle">
+            Only you can see these files and the answers from them.
+          </p>
 
-            <UploadCard onFinished={load} />
+          <UploadCard onFinished={load} />
 
-            {error && <p className="error">{error}</p>}
+          <nav className="pipeline" aria-label="How it works">
+            <span className="pipeline-step">Upload</span>
+            <span className="pipeline-line" aria-hidden="true" />
+            <span className="pipeline-step">Split into passages</span>
+            <span className="pipeline-line" aria-hidden="true" />
+            <span className="pipeline-step">Embed</span>
+            <span className="pipeline-line" aria-hidden="true" />
+            <Link to="/chat" className="pipeline-step active">
+              Ask questions
+            </Link>
+          </nav>
 
+          {error && <p className="error">{error}</p>}
+
+          <section className="library">
+            <h2 className="library-title">Library</h2>
             {docs === null ? (
-              <p className="muted">Loading…</p>
+              <p className="library-empty">Loading…</p>
             ) : docs.length === 0 ? (
-              <p className="muted">No documents yet.</p>
+              <p className="library-empty">No documents yet.</p>
             ) : (
               <ul className="rows">
                 {docs.map((doc) => (

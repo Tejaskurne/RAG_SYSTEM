@@ -10,17 +10,23 @@ export default function Message({
 }) {
   return (
     <div className={`message ${message.role}`}>
-      <div className="bubble">{message.content}</div>
-
-      {message.role === "assistant" && message.sources && (
-        <Sources sources={message.sources} />
+      {message.role === "assistant" && (
+        <span className="bot-mark" aria-hidden="true" />
       )}
 
-      {message.role === "user" && onEdit && typeof message.id === "number" && (
-        <button className="edit-button" onClick={() => onEdit(message)}>
-          Edit
-        </button>
-      )}
+      <div className="message-body">
+        <div className="bubble">{message.content}</div>
+
+        {message.role === "assistant" && message.sources && (
+          <Sources sources={message.sources} />
+        )}
+
+        {message.role === "user" && onEdit && typeof message.id === "number" && (
+          <button className="edit-button" onClick={() => onEdit(message)}>
+            Edit
+          </button>
+        )}
+      </div>
     </div>
   );
 }

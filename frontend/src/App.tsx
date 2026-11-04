@@ -58,8 +58,10 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
   const activeId = location.pathname.startsWith("/chat/")
     ? location.pathname.slice("/chat/".length)
     : null;
+  const onDocuments = location.pathname.startsWith("/documents");
 
   const context: ShellContext = {
+    conversations,
     reloadConversations,
     openSidebar: () => setDrawer(true),
   };
@@ -67,11 +69,20 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
   return (
     <div className="shell">
       <aside className={`sidebar ${drawer ? "open" : ""}`}>
-        <div className="sidebar-brand">Private RAG</div>
+        <div className="sidebar-brand">
+          <span className="brand-mark" aria-hidden="true" />
+          Private RAG
+        </div>
 
         <button className="new-chat" onClick={() => navigate("/chat")}>
           <span aria-hidden="true">+</span> New chat
         </button>
+
+        {onDocuments && (
+          <NavLink to="/documents" className="documents-button">
+            Documents
+          </NavLink>
+        )}
 
         <div className="sidebar-history">
           <p className="sidebar-label">Chats</p>
@@ -81,7 +92,7 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
             </p>
           )}
           {conversations.length === 0 ? (
-            <p className="muted small">No chats yet.</p>
+            <p className="muted">No chats yet.</p>
           ) : (
             <ul className="conversation-list">
               {conversations.map((conversation) => (
@@ -113,9 +124,11 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
         </div>
 
         <div className="sidebar-footer">
-          <NavLink to="/documents" className="sidebar-nav">
-            Documents
-          </NavLink>
+          {!onDocuments && (
+            <NavLink to="/documents" className="sidebar-nav">
+              Documents
+            </NavLink>
+          )}
           <span className="sidebar-email" title={me.email}>
             {me.email}
           </span>

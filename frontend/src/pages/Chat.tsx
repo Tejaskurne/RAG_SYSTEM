@@ -22,7 +22,8 @@ export default function Chat() {
   const { conversationId } = useParams();
   const activeId = conversationId ?? null;
   const navigate = useNavigate();
-  const { reloadConversations, openSidebar } = useOutletContext<ShellContext>();
+  const { conversations, reloadConversations, openSidebar } =
+    useOutletContext<ShellContext>();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -177,7 +178,9 @@ export default function Chat() {
   }
 
   const title =
-    messages.find((message) => message.role === "user")?.content ?? "New chat";
+    conversations.find((conversation) => conversation.id === activeId)?.title ??
+    messages.find((message) => message.role === "user")?.content ??
+    "New chat";
 
   return (
     <div className="page">
@@ -213,10 +216,13 @@ export default function Chat() {
 
           {busy && (
             <div className="message assistant">
-              <div className="typing" aria-label="Thinking">
-                <span />
-                <span />
-                <span />
+              <span className="bot-mark" aria-hidden="true" />
+              <div className="message-body">
+                <div className="typing" aria-label="Thinking">
+                  <span />
+                  <span />
+                  <span />
+                </div>
               </div>
             </div>
           )}
@@ -245,20 +251,35 @@ export default function Chat() {
               value={input}
               onChange={grow}
               onKeyDown={onKeyDown}
-              placeholder="Ask about your documents..."
+              placeholder="Ask about your documents"
               aria-label="Message"
               maxLength={4000}
               disabled={busy}
             />
-            <button
-              className="send"
-              type="submit"
-              disabled={busy || input.trim() === ""}
-              aria-label="Send message"
-            >
-              {busy ? "…" : "↑"}
-            </button>
+            <div className="composer-actions">
+              <button
+                className="composer-add"
+                type="button"
+                onClick={() => navigate("/documents")}
+                aria-label="Add documents"
+                title="Add documents"
+              >
+                +
+              </button>
+              <button
+                className="send"
+                type="submit"
+                disabled={busy || input.trim() === ""}
+                aria-label="Send message"
+              >
+                {busy ? "…" : "↑"}
+              </button>
+            </div>
           </div>
+          <p className="composer-note">
+            Answers come from your uploaded documents. Check important details
+            in the sources.
+          </p>
         </div>
       </form>
     </div>

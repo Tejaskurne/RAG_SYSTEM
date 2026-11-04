@@ -1,3 +1,4 @@
+import ipaddress
 from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -13,6 +14,7 @@ from app.auth import (
     set_session_cookie,
     verify_password,
 )
+from app.config import settings
 from app.db import get_db
 from app.models import User
 from app.schemas import LoginIn, SignupIn, UserOut
@@ -27,8 +29,31 @@ PRUNE_AT = 10_000
 FAILURES: dict[str, tuple[int, float]] = {}
 
 
+def _is_trusted_proxy(host: str) -> bool:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    for entry in settings.trusted_proxies.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            if address in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def _client_host(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    # Only believe X-Forwarded-For when the socket peer is a proxy we named.
+    if _is_trusted_proxy(peer):
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return peer
 
 
 def _failure_key(request: Request, email: str) -> str:
@@ -64,6 +89,9 @@ def _is_locked(key: str, limit: int = MAX_FAILURES) -> bool:
 
 @router.post("/signup", response_model=UserOut, status_code=201)
 def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)):
+    if not settings.allow_signup and db.scalar(select(User.id).limit(1)) is not None:
+        raise HTTPException(status_code=403, detail="Signup is closed")
+
     email = body.email.strip().lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="Email already registered")

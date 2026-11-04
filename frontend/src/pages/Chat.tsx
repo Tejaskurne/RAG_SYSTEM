@@ -44,6 +44,7 @@ export default function Chat() {
 
     if (!activeId) {
       setMessages([]);
+      setLoading(false);
       return;
     }
 
@@ -157,6 +158,8 @@ export default function Chat() {
         // Keep the optimistic turns; ids return on the next reload.
       }
     } catch (err) {
+      // The user may have opened another chat while this request was failing.
+      if (activeIdRef.current !== startedIn) return;
       setMessages(previous);
       setInput(text);
       setEditingId(wasEditing);

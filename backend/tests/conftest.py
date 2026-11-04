@@ -12,6 +12,7 @@ os.environ["STORAGE_DIR"] = STORAGE_DIR
 os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-32chars")
 os.environ.setdefault("OPENROUTER_API_KEY", "test-key")
 os.environ.setdefault("LLM_MODEL", "openrouter/auto")
+os.environ.setdefault("ALLOW_SIGNUP", "true")
 
 import psycopg
 import pytest
@@ -46,7 +47,8 @@ def clean_db(prepared_db):
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE users, conversations, messages, documents, chunks, jobs "
+                "TRUNCATE users, conversations, messages, documents, chunks, jobs, "
+                "question_usage "
                 "RESTART IDENTITY CASCADE"
             )
         )

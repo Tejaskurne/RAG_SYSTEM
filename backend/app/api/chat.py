@@ -4,12 +4,13 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import current_user
 from app.config import settings
 from app.db import get_db
-from app.models import Conversation, Message, User
+from app.models import Conversation, Message, QuestionUsage, User
 from app.schemas import ChatIn, ChatOut, ConversationOut, MessageOut, SourceOut
 from app.services.llm import generate
 from app.services.retrieval import ChunkHit, hybrid_search
@@ -95,12 +96,9 @@ def chat(
     if settings.chat_daily_limit > 0:
         since = datetime.now(timezone.utc) - timedelta(days=1)
         used = db.scalar(
-            select(func.count(Message.id))
-            .join(Conversation, Conversation.id == Message.conversation_id)
-            .where(
-                Conversation.user_id == user.id,
-                Message.role == "user",
-                Message.created_at >= since,
+            select(func.count(QuestionUsage.id)).where(
+                QuestionUsage.user_id == user.id,
+                QuestionUsage.created_at >= since,
             )
         )
         if used >= settings.chat_daily_limit:
@@ -169,6 +167,7 @@ def chat(
         if remaining is None:
             conversation.title = body.message[:80]
 
+    db.add(QuestionUsage(user_id=user.id))
     db.add(Message(conversation_id=conversation.id, role="user", content=body.message))
     db.add(
         Message(
@@ -178,7 +177,12 @@ def chat(
             sources=[s.model_dump() for s in sources],
         )
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # The chat was deleted while the answer was being generated.
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Conversation not found") from None
 
     return ChatOut(conversation_id=conversation.id, answer=answer, sources=sources)
 

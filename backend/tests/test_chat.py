@@ -1,11 +1,12 @@
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.api import chat
 from app.config import settings
-from app.models import Chunk, Document, Message, User
+from app.db import SessionLocal
+from app.models import Chunk, Conversation, Document, Message, User
 from app.services import retrieval
 
 
@@ -127,6 +128,63 @@ def test_daily_question_limit(auth_client, seed_chunks, fake_llm, monkeypatch):
 
     assert send(auth_client, "one").status_code == 200
     assert send(auth_client, "two").status_code == 429
+
+
+def test_daily_limit_survives_deleting_the_chat(
+    auth_client, seed_chunks, fake_llm, monkeypatch
+):
+    monkeypatch.setattr(settings, "chat_daily_limit", 1)
+    first = send(auth_client, "one").json()
+
+    assert (
+        auth_client.delete(f"/api/conversations/{first['conversation_id']}").status_code
+        == 204
+    )
+    assert send(auth_client, "two").status_code == 429
+
+
+def test_daily_limit_survives_editing(
+    auth_client, seed_chunks, fake_llm, monkeypatch
+):
+    monkeypatch.setattr(settings, "chat_daily_limit", 2)
+    first = send(auth_client, "one").json()
+    send(auth_client, "two", conversation_id=first["conversation_id"])
+    history = auth_client.get(
+        f"/api/conversations/{first['conversation_id']}/messages"
+    ).json()
+
+    response = auth_client.post(
+        "/api/chat",
+        json={
+            "conversation_id": first["conversation_id"],
+            "message": "edited question",
+            "edit_message_id": history[0]["id"],
+        },
+    )
+
+    assert response.status_code == 429
+
+
+def test_answer_to_a_deleted_chat_returns_404(
+    auth_client, seed_chunks, monkeypatch
+):
+    first = send(auth_client, "first question").json()
+    conversation_id = uuid.UUID(first["conversation_id"])
+
+    def delete_then_answer(messages):
+        with SessionLocal() as other:
+            other.execute(
+                delete(Conversation).where(Conversation.id == conversation_id)
+            )
+            other.commit()
+        return "The total is 42 [1]."
+
+    monkeypatch.setattr(chat, "generate", delete_then_answer)
+
+    response = send(auth_client, "second question", conversation_id=conversation_id)
+
+    assert response.status_code == 404
+    assert auth_client.get("/api/conversations").json() == []
 
 
 def test_failed_edit_leaves_the_chat_unchanged(

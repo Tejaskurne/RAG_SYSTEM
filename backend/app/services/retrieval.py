@@ -10,6 +10,9 @@ from app.services.embed import embed_texts
 
 CANDIDATES = 30
 RRF_K = 60
+# HNSW scans only this many neighbours, so other users' chunks can crowd out
+# the user's own. Raise it before the user_id filter is applied.
+EF_SEARCH = 200
 # Keep only word characters before stemming; the lexemes become to_tsquery syntax.
 WORD = re.compile(r"[^\w\s]")
 
@@ -102,6 +105,8 @@ def hybrid_search(
         return []
 
     query_vector = embed_texts([query])[0]
+    # Session already has a transaction open, so SET LOCAL applies to this query.
+    db.execute(text(f"SET LOCAL hnsw.ef_search = {EF_SEARCH}"))
     rows = db.execute(
         SEARCH_SQL,
         {

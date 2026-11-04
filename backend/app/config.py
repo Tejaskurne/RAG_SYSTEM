@@ -12,11 +12,13 @@ class Settings(BaseSettings):
     database_url: str
     jwt_secret: str
     openrouter_api_key: str = ""
-    llm_model: str = "openrouter/auto"
+    llm_model: str = "google/gemma-4-26b-a4b-it"
     storage_dir: Path = Path("/data")
     upload_max_bytes: int = 25 * 1024 * 1024
     cookie_secure: bool = False
     chat_daily_limit: int = 200
+    allow_signup: bool = False
+    trusted_proxies: str = ""
 
     @field_validator("jwt_secret")
     @classmethod

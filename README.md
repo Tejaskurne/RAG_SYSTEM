@@ -25,6 +25,8 @@ Open http://localhost:8000, sign up, upload a document, then use Chat.
 | `STORAGE_DIR` | uploads inside the container; `/data` is the mounted volume |
 | `COOKIE_SECURE` | set `true` when serving over HTTPS |
 | `CHAT_DAILY_LIMIT` | questions per user per day; `0` disables the cap |
+| `ALLOW_SIGNUP` | `false` closes signup once one account exists |
+| `TRUSTED_PROXIES` | comma-separated proxy IPs/CIDRs allowed to set `X-Forwarded-For` |
 
 ## Data
 
@@ -32,6 +34,9 @@ Open http://localhost:8000, sign up, upload a document, then use Chat.
 - `pgdata` Docker volume — users, chunks, embeddings, chats.
 
 `docker compose down` keeps both. `docker compose down -v` deletes everything.
+
+There are no migrations. Startup only creates missing tables and indexes, so
+before changing an existing table add Alembic or recreate the `pgdata` volume.
 
 ## Tests and development
 

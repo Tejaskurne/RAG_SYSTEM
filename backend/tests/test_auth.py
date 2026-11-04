@@ -1,6 +1,10 @@
+from types import SimpleNamespace
+
 from sqlalchemy import select
 
 from app.api import auth as auth_api
+from app.api.auth import _client_host
+from app.config import settings
 from app.models import User
 
 
@@ -8,6 +12,41 @@ def signup(client, email="a@example.com", password="correct-horse"):
     return client.post(
         "/api/auth/signup", json={"email": email, "password": password}
     )
+
+
+def request_from(peer, forwarded=None):
+    headers = {"x-forwarded-for": forwarded} if forwarded else {}
+    return SimpleNamespace(
+        client=SimpleNamespace(host=peer),
+        headers=headers,
+    )
+
+
+def test_signup_closes_once_an_account_exists(client, monkeypatch):
+    monkeypatch.setattr(settings, "allow_signup", False)
+
+    assert signup(client, "a@example.com").status_code == 201
+    assert signup(client, "b@example.com").status_code == 403
+
+
+def test_forwarded_for_is_only_read_from_a_trusted_proxy(monkeypatch):
+    monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1,10.0.0.0/8")
+
+    assert (
+        _client_host(request_from("127.0.0.1", "203.0.113.5, 10.0.0.2"))
+        == "203.0.113.5"
+    )
+    assert _client_host(request_from("198.51.100.7", "203.0.113.5")) == "198.51.100.7"
+
+
+def test_large_json_body_is_rejected(client):
+    r = client.post(
+        "/api/auth/login",
+        content=b"x" * (2 * 1024 * 1024),
+        headers={"content-type": "application/json"},
+    )
+
+    assert r.status_code == 413
 
 
 def test_signup_sets_cookie_and_stores_hash(client, db):

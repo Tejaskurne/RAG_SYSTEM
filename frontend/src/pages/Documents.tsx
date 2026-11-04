@@ -30,6 +30,16 @@ export default function Documents() {
     void load();
   }, [load]);
 
+  const pending =
+    docs?.some((doc) => doc.status === "queued" || doc.status === "running") ??
+    false;
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => void load(), 3000);
+    return () => window.clearInterval(timer);
+  }, [pending, load]);
+
   async function remove(doc: Doc) {
     if (!window.confirm(`Delete ${doc.filename}? Its chunks are removed too.`)) return;
     try {

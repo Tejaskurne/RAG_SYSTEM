@@ -124,6 +124,22 @@ class Chunk(Base):
     )
 
 
+class QuestionUsage(Base):
+    __tablename__ = "question_usage"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    # Deliberately no link to conversations: deleting or editing a chat must not
+    # reset the daily cap.
+    __table_args__ = (Index("ix_question_usage_user_created", "user_id", "created_at"),)
+
+
 class Job(Base):
     __tablename__ = "jobs"
 

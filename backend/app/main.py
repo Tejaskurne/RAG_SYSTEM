@@ -14,12 +14,13 @@ from app.db import engine, init_db
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 UPLOAD_PATH = "/api/ingest/upload"
 UPLOAD_SLACK = 1024 * 1024  # multipart headers and boundaries
+JSON_LIMIT = 1024 * 1024
 
 
-class UploadBodyLimit:
+class BodyLimit:
     """Cut the stream at the limit so an oversized body never spools to disk.
 
-    A FastAPI dependency runs after the form is parsed, and the parser writes
+    A FastAPI dependency runs after the body is parsed, and the parser writes
     the whole body to a temp file first, so the check lives on receive().
     """
 
@@ -27,14 +28,17 @@ class UploadBodyLimit:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"] != UPLOAD_PATH:
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        limit = settings.upload_max_bytes + UPLOAD_SLACK
+        is_upload = scope["path"] == UPLOAD_PATH
+        limit = settings.upload_max_bytes + UPLOAD_SLACK if is_upload else JSON_LIMIT
+        detail = "File is too large" if is_upload else "Request body is too large"
+
         length = dict(scope["headers"]).get(b"content-length", b"").decode()
         if length.isdigit() and int(length) > limit:
-            response = JSONResponse({"detail": "File is too large"}, status_code=413)
+            response = JSONResponse({"detail": detail}, status_code=413)
             await response(scope, receive, send)
             return
 
@@ -47,7 +51,7 @@ class UploadBodyLimit:
                 received += len(message.get("body", b""))
                 if received > limit:
                     # Raised inside the app, so FastAPI turns it into a 413.
-                    raise HTTPException(status_code=413, detail="File is too large")
+                    raise HTTPException(status_code=413, detail=detail)
             return message
 
         await self.app(scope, counted, send)
@@ -60,7 +64,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Private RAG", lifespan=lifespan)
-app.add_middleware(UploadBodyLimit)
+app.add_middleware(BodyLimit)
 app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(chat.router)

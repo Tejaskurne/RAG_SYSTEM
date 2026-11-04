@@ -50,10 +50,8 @@ export default function UploadCard({ onFinished }: { onFinished: () => void }) {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       if (!alive.current) return;
     }
-    update(key, {
-      status: "queued",
-      error: "Still queued. Check that the worker is running.",
-    });
+    update(key, { error: "Still running. Check that the worker is up." });
+    onFinished();
   }
 
   async function handleFiles(event: ChangeEvent<HTMLInputElement>) {

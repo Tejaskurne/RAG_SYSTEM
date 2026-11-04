@@ -1,12 +1,11 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import current_user
-from app.config import settings
 from app.db import get_db
 from app.models import Document, Job, User
 from app.schemas import DocumentOut, JobOut
@@ -15,18 +14,8 @@ from app.storage import MIME_TYPES, BadType, TooLarge, save_upload
 router = APIRouter(prefix="/api", tags=["documents"])
 
 
-# shortcut: only Content-Length is checked; a chunked upload still spools until
-# save_upload rejects it, so put a body-size limit on the proxy when you add one.
-def reject_oversize(request: Request) -> None:
-    """Stop huge bodies before Starlette spools them to disk."""
-    length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > settings.upload_max_bytes + 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File is too large")
-
-
 @router.post("/ingest/upload", status_code=202)
 def upload(
-    _size: None = Depends(reject_oversize),
     file: UploadFile = File(...),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),

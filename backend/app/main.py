@@ -2,14 +2,55 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api import auth, chat, documents
+from app.config import settings
 from app.db import engine, init_db
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+UPLOAD_PATH = "/api/ingest/upload"
+UPLOAD_SLACK = 1024 * 1024  # multipart headers and boundaries
+
+
+class UploadBodyLimit:
+    """Cut the stream at the limit so an oversized body never spools to disk.
+
+    A FastAPI dependency runs after the form is parsed, and the parser writes
+    the whole body to a temp file first, so the check lives on receive().
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] != UPLOAD_PATH:
+            await self.app(scope, receive, send)
+            return
+
+        limit = settings.upload_max_bytes + UPLOAD_SLACK
+        length = dict(scope["headers"]).get(b"content-length", b"").decode()
+        if length.isdigit() and int(length) > limit:
+            response = JSONResponse({"detail": "File is too large"}, status_code=413)
+            await response(scope, receive, send)
+            return
+
+        received = 0
+
+        async def counted() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # Raised inside the app, so FastAPI turns it into a 413.
+                    raise HTTPException(status_code=413, detail="File is too large")
+            return message
+
+        await self.app(scope, counted, send)
 
 
 @asynccontextmanager
@@ -19,6 +60,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Private RAG", lifespan=lifespan)
+app.add_middleware(UploadBodyLimit)
 app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(chat.router)

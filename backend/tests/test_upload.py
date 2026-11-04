@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from app.api import documents
 from app.config import settings
 from app.models import Document, Job, User
 
@@ -10,6 +11,27 @@ from app.models import Document, Job, User
 def upload(client, name="notes.txt", data=b"hello", mime="text/plain"):
     return client.post(
         "/api/ingest/upload", files={"file": (name, data, mime)}
+    )
+
+
+def chunked_upload(client, name="notes.txt", data=b"hello"):
+    """An upload streamed without Content-Length, as a hostile client would send."""
+    boundary = "----ragtestboundary"
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        "Content-Type: text/plain\r\n\r\n"
+    ).encode()
+    body = head + data + f"\r\n--{boundary}--\r\n".encode()
+
+    def chunks():
+        for i in range(0, len(body), 64 * 1024):
+            yield body[i : i + 64 * 1024]
+
+    return client.post(
+        "/api/ingest/upload",
+        content=chunks(),
+        headers={"content-type": f"multipart/form-data; boundary={boundary}"},
     )
 
 
@@ -59,6 +81,23 @@ def test_oversize_body_is_rejected_before_parsing(auth_client, monkeypatch):
     assert upload(auth_client, data=b"x" * (2 * 1024 * 1024)).status_code == 413
     files = [p for p in Path(settings.storage_dir).rglob("*") if p.is_file()]
     assert files == []
+
+
+def test_chunked_oversize_is_stopped_before_save(auth_client, monkeypatch):
+    monkeypatch.setattr(settings, "upload_max_bytes", 1024)
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("save_upload ran on an oversized body")
+
+    monkeypatch.setattr(documents, "save_upload", explode)
+
+    assert chunked_upload(auth_client, data=b"x" * (2 * 1024 * 1024)).status_code == 413
+    files = [p for p in Path(settings.storage_dir).rglob("*") if p.is_file()]
+    assert files == []
+
+
+def test_chunked_upload_under_the_limit_still_works(auth_client):
+    assert chunked_upload(auth_client, data=b"hello").status_code == 202
 
 
 def test_upload_without_cookie_401(client):

@@ -54,6 +54,13 @@ def test_oversize_413_and_no_file(auth_client, monkeypatch):
     assert files == []
 
 
+def test_oversize_body_is_rejected_before_parsing(auth_client, monkeypatch):
+    monkeypatch.setattr(settings, "upload_max_bytes", 1024)
+    assert upload(auth_client, data=b"x" * (2 * 1024 * 1024)).status_code == 413
+    files = [p for p in Path(settings.storage_dir).rglob("*") if p.is_file()]
+    assert files == []
+
+
 def test_upload_without_cookie_401(client):
     assert upload(client).status_code == 401
 

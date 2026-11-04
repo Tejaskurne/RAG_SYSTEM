@@ -95,6 +95,26 @@ def test_transient_error_requeues_then_fails(db, make_document, monkeypatch):
     assert db.get(Document, job.document_id).status == "failed"
 
 
+def test_reprocessing_does_not_duplicate_chunks(db, make_document):
+    from datetime import datetime, timedelta, timezone
+
+    job = make_document("notes.txt", b"the secret needle is blue " * 3)
+    run_job(db, job.id)
+    chunks = db.query(Chunk).count()
+
+    db.expire_all()
+    row = db.get(Job, job.id)
+    row.status = "running"
+    row.started_at = datetime.now(timezone.utc) - timedelta(minutes=45)
+    db.commit()
+
+    assert pipeline.claim_job(db).id == job.id
+    pipeline.process_job(job.id)
+
+    db.expire_all()
+    assert db.query(Chunk).count() == chunks
+
+
 def test_claim_sets_running_and_returns_none_when_empty(db, make_document):
     job = make_document("a.txt", b"text " * 20)
 
@@ -124,7 +144,7 @@ def test_stale_running_job_is_reclaimed(db, make_document):
     row = db.get(Job, job.id)
     row.status = "running"
     row.attempts = 1
-    row.started_at = datetime.now(timezone.utc) - timedelta(minutes=15)
+    row.started_at = datetime.now(timezone.utc) - timedelta(minutes=45)
     db.commit()
 
     claimed = pipeline.claim_job(db)

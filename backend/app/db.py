@@ -19,9 +19,17 @@ def get_db() -> Iterator[Session]:
 
 
 def init_db() -> None:
-    with engine.begin() as conn:
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-
     from app import models  # noqa: F401  (registers the tables)
 
-    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        # Serialise startup between the API and the worker processes.
+        conn.execute(text("SELECT pg_advisory_xact_lock(7024671)"))
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        Base.metadata.create_all(conn)
+        # create_all skips indexes on tables that already exist.
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_chunks_document_idx "
+                "ON chunks (document_id, idx)"
+            )
+        )

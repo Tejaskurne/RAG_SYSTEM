@@ -21,25 +21,40 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # shortcut: per-process counters; move to Redis if the API runs more than one process.
 MAX_FAILURES = 5
+MAX_IP_FAILURES = 50
 FAILURE_WINDOW_SECONDS = 15 * 60
+PRUNE_AT = 10_000
 FAILURES: dict[str, tuple[int, float]] = {}
 
 
+def _client_host(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 def _failure_key(request: Request, email: str) -> str:
-    host = request.client.host if request.client else "unknown"
-    return f"{email}|{host}"
+    return f"{email}|{_client_host(request)}"
+
+
+def _prune() -> None:
+    if len(FAILURES) < PRUNE_AT:
+        return
+    now = monotonic()
+    for key, (_, first) in list(FAILURES.items()):
+        if now - first > FAILURE_WINDOW_SECONDS:
+            del FAILURES[key]
 
 
 def _record_failure(key: str) -> None:
+    _prune()
     count, first = FAILURES.get(key, (0, monotonic()))
     if monotonic() - first > FAILURE_WINDOW_SECONDS:
         count, first = 0, monotonic()
     FAILURES[key] = (count + 1, first)
 
 
-def _is_locked(key: str) -> bool:
+def _is_locked(key: str, limit: int = MAX_FAILURES) -> bool:
     count, first = FAILURES.get(key, (0, 0.0))
-    if count < MAX_FAILURES:
+    if count < limit:
         return False
     if monotonic() - first > FAILURE_WINDOW_SECONDS:
         del FAILURES[key]
@@ -76,7 +91,8 @@ def login(
 ):
     email = body.email.strip().lower()
     key = _failure_key(request, email)
-    if _is_locked(key):
+    ip_key = f"*|{_client_host(request)}"
+    if _is_locked(key) or _is_locked(ip_key, MAX_IP_FAILURES):
         raise HTTPException(
             status_code=429, detail="Too many failed attempts. Try again later."
         )
@@ -85,9 +101,11 @@ def login(
     if user is None:
         verify_password(DUMMY_HASH, body.password)
         _record_failure(key)
+        _record_failure(ip_key)
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not verify_password(user.password_hash, body.password):
         _record_failure(key)
+        _record_failure(ip_key)
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     FAILURES.pop(key, None)

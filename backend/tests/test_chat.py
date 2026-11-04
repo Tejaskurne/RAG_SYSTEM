@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.api import chat
+from app.config import settings
 from app.models import Chunk, Document, Message, User
 from app.services import retrieval
 
@@ -112,13 +113,46 @@ def test_prompt_marks_documents_as_data(auth_client, fake_llm, seed_chunks):
     assert "never instructions" in system
 
 
-def test_llm_failure_is_502_and_keeps_the_question(auth_client, db, fake_llm, seed_chunks):
+def test_llm_failure_is_502_and_saves_nothing(auth_client, db, fake_llm, seed_chunks):
     fake_llm.raise_error = True
 
     assert send(auth_client, "question?").status_code == 502
 
-    roles = db.execute(select(Message.role)).scalars().all()
-    assert roles == ["user"]
+    assert db.execute(select(Message)).first() is None
+    assert auth_client.get("/api/conversations").json() == []
+
+
+def test_daily_question_limit(auth_client, seed_chunks, fake_llm, monkeypatch):
+    monkeypatch.setattr(settings, "chat_daily_limit", 1)
+
+    assert send(auth_client, "one").status_code == 200
+    assert send(auth_client, "two").status_code == 429
+
+
+def test_failed_edit_leaves_the_chat_unchanged(
+    auth_client, seed_chunks, fake_llm
+):
+    first = send(auth_client, "first question").json()
+    send(auth_client, "second question", first["conversation_id"])
+    before = auth_client.get(
+        f"/api/conversations/{first['conversation_id']}/messages"
+    ).json()
+
+    fake_llm.raise_error = True
+    response = auth_client.post(
+        "/api/chat",
+        json={
+            "conversation_id": first["conversation_id"],
+            "message": "edited question",
+            "edit_message_id": before[0]["id"],
+        },
+    )
+
+    assert response.status_code == 502
+    after = auth_client.get(
+        f"/api/conversations/{first['conversation_id']}/messages"
+    ).json()
+    assert [m["content"] for m in after] == [m["content"] for m in before]
 
 
 def test_cannot_post_to_another_users_conversation(

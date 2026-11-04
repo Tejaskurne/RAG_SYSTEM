@@ -1,5 +1,6 @@
 from sqlalchemy import select
 
+from app.api import auth as auth_api
 from app.models import User
 
 
@@ -77,6 +78,24 @@ def test_too_many_failed_logins_are_blocked(client):
             json={"email": "a@example.com", "password": "wrong-password"},
         )
         assert r.status_code == 401
+
+    r = client.post(
+        "/api/auth/login",
+        json={"email": "a@example.com", "password": "correct-horse"},
+    )
+    assert r.status_code == 429
+
+
+def test_many_failures_from_one_ip_are_blocked(client, monkeypatch):
+    monkeypatch.setattr(auth_api, "MAX_IP_FAILURES", 3)
+    signup(client)
+    client.post("/api/auth/logout")
+
+    for i in range(3):
+        client.post(
+            "/api/auth/login",
+            json={"email": f"nobody{i}@example.com", "password": "wrong-password"},
+        )
 
     r = client.post(
         "/api/auth/login",

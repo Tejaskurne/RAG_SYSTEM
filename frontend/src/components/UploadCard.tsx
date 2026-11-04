@@ -12,6 +12,7 @@ type Upload = {
 type Job = { status: string; error: string | null };
 
 const POLL_MS = 1500;
+const MAX_POLLS = 80; // ~2 minutes
 
 export default function UploadCard({ onFinished }: { onFinished: () => void }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -31,7 +32,7 @@ export default function UploadCard({ onFinished }: { onFinished: () => void }) {
   }
 
   async function poll(key: string, jobId: string) {
-    for (;;) {
+    for (let attempt = 0; attempt < MAX_POLLS; attempt++) {
       try {
         const job = await api.get<Job>(`/api/ingest/jobs/${jobId}`);
         update(key, { status: job.status, error: job.error ?? undefined });
@@ -49,6 +50,10 @@ export default function UploadCard({ onFinished }: { onFinished: () => void }) {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       if (!alive.current) return;
     }
+    update(key, {
+      status: "queued",
+      error: "Still queued. Check that the worker is running.",
+    });
   }
 
   async function handleFiles(event: ChangeEvent<HTMLInputElement>) {

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -14,7 +14,7 @@ from app.services.extract import NoTextError, extract
 MAX_ATTEMPTS = 3
 EMBED_BATCH = 32
 INSERT_BATCH = 100
-STALE_AFTER = "10 minutes"
+STALE_AFTER = "30 minutes"
 
 CLAIM_SQL = text(
     """
@@ -64,6 +64,9 @@ def process_job(job_id: UUID) -> None:
         if job is None or job.status != "running":
             return
         document = db.get(Document, job.document_id)
+
+        # A retried or re-claimed job must not add a second copy of the chunks.
+        db.execute(delete(Chunk).where(Chunk.document_id == job.document_id))
 
         try:
             pages = extract(Path(document.storage_path))

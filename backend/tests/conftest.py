@@ -9,7 +9,7 @@ STORAGE_DIR = "/tmp/rag-test-storage"
 
 os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["STORAGE_DIR"] = STORAGE_DIR
-os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production")
+os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-32chars")
 os.environ.setdefault("OPENROUTER_API_KEY", "test-key")
 os.environ.setdefault("LLM_MODEL", "openrouter/auto")
 

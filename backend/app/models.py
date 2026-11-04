@@ -111,6 +111,7 @@ class Chunk(Base):
     )
 
     __table_args__ = (
+        Index("ix_chunks_document_idx", "document_id", "idx", unique=True),
         Index(
             "ix_chunks_embedding_hnsw",
             "embedding",

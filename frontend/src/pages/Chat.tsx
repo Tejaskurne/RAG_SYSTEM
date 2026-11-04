@@ -32,9 +32,11 @@ export default function Chat() {
   const [loading, setLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const activeIdRef = useRef(activeId);
 
   useEffect(() => {
     let alive = true;
+    activeIdRef.current = activeId;
     setError("");
     setEditingId(null);
     setInput("");
@@ -104,6 +106,7 @@ export default function Chat() {
     const text = input.trim();
     if (!text || busy) return;
 
+    const startedIn = activeId;
     const wasEditing = editingId;
     const previous = messages;
     const base =
@@ -127,6 +130,8 @@ export default function Chat() {
         conversation_id: activeId,
         edit_message_id: wasEditing ?? undefined,
       });
+      // The user may have opened another chat while waiting.
+      if (activeIdRef.current !== startedIn) return;
       const assistant: ChatMessage = {
         id: `local-assistant-${Date.now()}`,
         role: "assistant",
@@ -144,9 +149,10 @@ export default function Chat() {
 
       // Swap optimistic turns for saved ones so they can be edited immediately.
       try {
-        setMessages(
-          await api.get<ChatMessage[]>(`/api/conversations/${activeId}/messages`),
+        const saved = await api.get<ChatMessage[]>(
+          `/api/conversations/${activeId}/messages`,
         );
+        if (activeIdRef.current === startedIn) setMessages(saved);
       } catch {
         // Keep the optimistic turns; ids return on the next reload.
       }

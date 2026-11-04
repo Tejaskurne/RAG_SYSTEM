@@ -24,6 +24,7 @@ Open http://localhost:8000, sign up, upload a document, then use Chat.
 | `LLM_MODEL` | OpenRouter model id, default `google/gemma-4-26b-a4b-it` |
 | `STORAGE_DIR` | uploads inside the container; `/data` is the mounted volume |
 | `COOKIE_SECURE` | set `true` when serving over HTTPS |
+| `CHAT_DAILY_LIMIT` | questions per user per day; `0` disables the cap |
 
 ## Data
 

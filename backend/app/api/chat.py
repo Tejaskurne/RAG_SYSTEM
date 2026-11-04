@@ -1,11 +1,13 @@
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.auth import current_user
+from app.config import settings
 from app.db import get_db
 from app.models import Conversation, Message, User
 from app.schemas import ChatIn, ChatOut, ConversationOut, MessageOut, SourceOut
@@ -69,66 +71,68 @@ def chat(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    edit_target: Message | None = None
+    conversation: Conversation | None = None
     if body.conversation_id is None:
         if body.edit_message_id is not None:
             raise HTTPException(
                 status_code=400, detail="conversation_id is required to edit"
             )
-        conversation = Conversation(user_id=user.id, title=body.message[:80])
-        db.add(conversation)
-        db.flush()
     else:
         conversation = db.get(Conversation, body.conversation_id)
         if conversation is None or conversation.user_id != user.id:
             raise HTTPException(status_code=404, detail="Conversation not found")
 
         if body.edit_message_id is not None:
-            original = db.get(Message, body.edit_message_id)
+            edit_target = db.get(Message, body.edit_message_id)
             if (
-                original is None
-                or original.conversation_id != conversation.id
-                or original.role != "user"
+                edit_target is None
+                or edit_target.conversation_id != conversation.id
+                or edit_target.role != "user"
             ):
                 raise HTTPException(status_code=404, detail="Question not found")
-            db.execute(
-                delete(Message).where(
-                    Message.conversation_id == conversation.id,
-                    Message.id >= original.id,
-                )
-            )
-            db.flush()
-            # Editing the opening question renames the conversation.
-            remaining = db.scalar(
-                select(Message.id)
-                .where(Message.conversation_id == conversation.id)
-                .limit(1)
-            )
-            if remaining is None:
-                conversation.title = body.message[:80]
 
-    history = list(
-        db.scalars(
-            select(Message)
-            .where(Message.conversation_id == conversation.id)
-            .order_by(Message.id.desc())
-            .limit(HISTORY_LIMIT)
-        ).all()
-    )
+    if settings.chat_daily_limit > 0:
+        since = datetime.now(timezone.utc) - timedelta(days=1)
+        used = db.scalar(
+            select(func.count(Message.id))
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(
+                Conversation.user_id == user.id,
+                Message.role == "user",
+                Message.created_at >= since,
+            )
+        )
+        if used >= settings.chat_daily_limit:
+            raise HTTPException(
+                status_code=429,
+                detail="Daily question limit reached. Try again tomorrow.",
+            )
+
+    history: list[Message] = []
+    if conversation is not None:
+        query = select(Message).where(Message.conversation_id == conversation.id)
+        if edit_target is not None:
+            query = query.where(Message.id < edit_target.id)
+        history = list(
+            db.scalars(
+                query.order_by(Message.id.desc()).limit(HISTORY_LIMIT)
+            ).all()
+        )
 
     # Drop the oldest turns until the prompt fits the history budget.
     kept: list[Message] = []
-    used = 0
+    used_chars = 0
     for message in history:
-        if kept and used + len(message.content) > HISTORY_CHAR_BUDGET:
+        if kept and used_chars + len(message.content) > HISTORY_CHAR_BUDGET:
             break
         kept.append(message)
-        used += len(message.content)
+        used_chars += len(message.content)
     history = kept[::-1]
 
     hits = hybrid_search(db, user.id, body.message)
-
-    db.add(Message(conversation_id=conversation.id, role="user", content=body.message))
-    db.flush()
+    # Release the database connection before the slow model call.
+    db.commit()
 
     if not hits:
         answer, sources = NO_ANSWER, []
@@ -136,13 +140,36 @@ def chat(
         try:
             answer = generate(build_messages(body.message, hits, history))
         except Exception:
-            db.commit()  # keep the question so the user can retry
             raise HTTPException(
                 status_code=502,
                 detail="The language model is unavailable. Try again.",
             ) from None
         sources = pick_sources(answer, hits)
 
+    # Nothing was written before the answer arrived, so a failure changes nothing.
+    if conversation is None:
+        conversation = Conversation(user_id=user.id, title=body.message[:80])
+        db.add(conversation)
+        db.flush()
+
+    if edit_target is not None:
+        db.execute(
+            delete(Message).where(
+                Message.conversation_id == conversation.id,
+                Message.id >= edit_target.id,
+            )
+        )
+        db.flush()
+        # Editing the opening question renames the conversation.
+        remaining = db.scalar(
+            select(Message.id)
+            .where(Message.conversation_id == conversation.id)
+            .limit(1)
+        )
+        if remaining is None:
+            conversation.title = body.message[:80]
+
+    db.add(Message(conversation_id=conversation.id, role="user", content=body.message))
     db.add(
         Message(
             conversation_id=conversation.id,

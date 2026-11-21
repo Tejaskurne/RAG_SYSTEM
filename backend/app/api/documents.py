@@ -2,10 +2,11 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.auth import current_user
+from app.config import settings
 from app.db import get_db
 from app.models import Document, Job, User
 from app.schemas import DocumentOut, JobOut
@@ -27,6 +28,20 @@ def upload(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except TooLarge:
         raise HTTPException(status_code=413, detail="File is too large") from None
+
+    # Serialize the sum and the insert so two uploads cannot both pass.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:uid))"),
+        {"uid": str(user.id)},
+    )
+    used = db.scalar(
+        select(func.coalesce(func.sum(Document.size_bytes), 0)).where(
+            Document.user_id == user.id
+        )
+    )
+    if used + stored.size > settings.user_storage_bytes:
+        stored.path.unlink(missing_ok=True)
+        raise HTTPException(status_code=413, detail="User storage limit reached")
 
     document = Document(
         id=doc_id,

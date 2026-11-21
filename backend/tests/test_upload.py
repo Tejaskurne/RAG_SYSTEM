@@ -8,6 +8,11 @@ from app.config import settings
 from app.models import Document, Job, User
 
 
+def stored_files(user_id) -> list[Path]:
+    directory = Path(settings.storage_dir) / str(user_id)
+    return list(directory.iterdir()) if directory.exists() else []
+
+
 def upload(client, name="notes.txt", data=b"hello", mime="text/plain"):
     return client.post(
         "/api/ingest/upload", files={"file": (name, data, mime)}
@@ -98,6 +103,29 @@ def test_chunked_oversize_is_stopped_before_save(auth_client, monkeypatch):
 
 def test_chunked_upload_under_the_limit_still_works(auth_client):
     assert chunked_upload(auth_client, data=b"hello").status_code == 202
+
+
+def test_user_storage_quota_rejects_and_removes_file(
+    auth_client, db, monkeypatch
+):
+    monkeypatch.setattr(settings, "user_storage_bytes", 10)
+    user = db.scalar(select(User).where(User.email == "a@example.com"))
+    assert upload(auth_client, data=b"123456").status_code == 202
+    before = set(stored_files(user.id))
+
+    r = upload(auth_client, data=b"abcdef")
+
+    assert r.status_code == 413
+    assert "storage" in r.json()["detail"].lower()
+    assert set(stored_files(user.id)) == before
+
+
+def test_storage_quota_is_per_user(
+    auth_client, other_client, db, monkeypatch
+):
+    monkeypatch.setattr(settings, "user_storage_bytes", 10)
+    assert upload(auth_client, data=b"123456").status_code == 202
+    assert upload(other_client, data=b"123456").status_code == 202
 
 
 def test_upload_without_cookie_401(client):

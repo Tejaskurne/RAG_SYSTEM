@@ -33,3 +33,18 @@ def init_db() -> None:
                 "ON chunks (document_id, idx)"
             )
         )
+        # create_all does not add columns to tables that already exist.
+        for statement in (
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
+            "token_version INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS error TEXT",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS summary TEXT",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS ai_summary TEXT",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS summary_status "
+            "VARCHAR(16) NOT NULL DEFAULT 'none'",
+            "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS kind "
+            "VARCHAR(16) NOT NULL DEFAULT 'ingest'",
+            "CREATE INDEX IF NOT EXISTS ix_jobs_kind_status_created "
+            "ON jobs (kind, status, created_at)",
+        ):
+            conn.execute(text(statement))

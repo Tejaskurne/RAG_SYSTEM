@@ -14,9 +14,15 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     llm_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
     storage_dir: Path = Path("/data")
-    upload_max_bytes: int = 25 * 1024 * 1024
+    upload_max_bytes: int = 500 * 1024 * 1024
+    user_storage_bytes: int = 5 * 1024**3
+    max_doc_pages: int = 2000
+    max_doc_chars: int = 5_000_000
+    docx_expanded_bytes: int = 50 * 1024 * 1024
     cookie_secure: bool = False
     chat_daily_limit: int = 200
+    global_daily_limit: int = 1000
+    signup_ip_limit: int = 5
     allow_signup: bool = True
     trusted_proxies: str = ""
 

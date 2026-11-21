@@ -2,7 +2,7 @@ import ipaddress
 from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,11 @@ MAX_IP_FAILURES = 50
 FAILURE_WINDOW_SECONDS = 15 * 60
 PRUNE_AT = 10_000
 FAILURES: dict[str, tuple[int, float]] = {}
+
+# Temporary: signup is open, but capped at 20 accounts. Raise MAX_USERS (or
+# remove the check) when the server can handle more users.
+MAX_USERS = 20
+SIGNUP_LOCK = 0x5347  # arbitrary; serializes the cap check across requests
 
 
 def _is_trusted_proxy(host: str) -> bool:
@@ -91,6 +96,12 @@ def _is_locked(key: str, limit: int = MAX_FAILURES) -> bool:
 def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)):
     if not settings.allow_signup and db.scalar(select(User.id).limit(1)) is not None:
         raise HTTPException(status_code=403, detail="Signup is closed")
+
+    # Serialize the count and insert so two simultaneous signups cannot both
+    # take the last slot.
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SIGNUP_LOCK})
+    if db.scalar(select(func.count(User.id))) >= MAX_USERS:
+        raise HTTPException(status_code=403, detail="Signup limit reached")
 
     email = body.email.strip().lower()
     if db.scalar(select(User).where(User.email == email)):

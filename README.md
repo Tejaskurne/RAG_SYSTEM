@@ -21,11 +21,11 @@ Open http://localhost:8000, sign up, upload a document, then use Chat.
 | `DATABASE_URL` | Postgres connection; leave as-is for Compose |
 | `JWT_SECRET` | random 64 hex chars; changing it logs everyone out |
 | `OPENROUTER_API_KEY` | your OpenRouter key; without it chat answers fail with 502 |
-| `LLM_MODEL` | OpenRouter model id, default `google/gemma-4-26b-a4b-it` |
+| `LLM_MODEL` | OpenRouter model id, default `nvidia/nemotron-3-ultra-550b-a55b:free` |
 | `STORAGE_DIR` | uploads inside the container; `/data` is the mounted volume |
 | `COOKIE_SECURE` | set `true` when serving over HTTPS |
 | `CHAT_DAILY_LIMIT` | questions per user per day; `0` disables the cap |
-| `ALLOW_SIGNUP` | `false` closes signup once one account exists |
+| `ALLOW_SIGNUP` | `true` allows signup, capped at 20 total users; `false` closes signup once one account exists |
 | `TRUSTED_PROXIES` | comma-separated proxy IPs/CIDRs allowed to set `X-Forwarded-For` |
 
 ## Data

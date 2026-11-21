@@ -29,6 +29,15 @@ def test_signup_closes_once_an_account_exists(client, monkeypatch):
     assert signup(client, "b@example.com").status_code == 403
 
 
+def test_signup_stops_at_twenty_users(client, db):
+    for i in range(auth_api.MAX_USERS - 1):
+        db.add(User(email=f"u{i}@example.com", password_hash="x"))
+    db.commit()
+
+    assert signup(client, "twentieth@example.com").status_code == 201
+    assert signup(client, "twenty-first@example.com").status_code == 403
+
+
 def test_forwarded_for_is_only_read_from_a_trusted_proxy(monkeypatch):
     monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1,10.0.0.0/8")
 

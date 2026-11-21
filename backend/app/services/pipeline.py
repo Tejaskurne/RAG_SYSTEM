@@ -86,7 +86,7 @@ def _store_batch(db: Session, document: Document, batch: list) -> None:
     db.flush()
 
 
-def _extractive_summary(db: Session, document: Document) -> str:
+def extractive_summary(db: Session, document: Document) -> str:
     contents = db.scalars(
         select(Chunk.content)
         .where(Chunk.document_id == document.id)
@@ -127,7 +127,7 @@ def process_job(job_id: UUID) -> None:
                 _store_batch(db, document, batch)
 
             try:
-                document.summary = _extractive_summary(db, document)
+                document.summary = extractive_summary(db, document)
                 document.summary_status = "queued"
                 db.add(
                     Job(

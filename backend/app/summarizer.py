@@ -3,7 +3,11 @@ import time
 
 from app.db import SessionLocal, init_db
 from app.services.pipeline import claim_job
-from app.services.summarize import SUMMARY_MAX_ATTEMPTS, process_summary_job
+from app.services.summarize import (
+    SUMMARY_MAX_ATTEMPTS,
+    backfill_summaries,
+    process_summary_job,
+)
 
 log = logging.getLogger("summarizer")
 POLL_SECONDS = 2
@@ -18,6 +22,12 @@ def main() -> None:
         except Exception:  # noqa: BLE001 - DB may not be ready yet
             log.exception("could not initialise the schema; retrying")
             time.sleep(ERROR_BACKOFF)
+
+    try:
+        with SessionLocal() as db:
+            backfill_summaries(db)
+    except Exception:  # noqa: BLE001 - summaries are optional
+        log.exception("could not backfill summaries")
 
     while True:
         try:

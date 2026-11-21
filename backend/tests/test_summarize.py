@@ -80,6 +80,26 @@ def test_summary_failure_keeps_extractive_summary(db, make_document, monkeypatch
     assert doc.summary == extracted
 
 
+def test_backfill_summarizes_existing_documents(db, make_document):
+    job = make_document("notes.txt", b"the secret needle is blue. " * 20)
+    ingest(db, job)
+    doc = db.get(Document, job.document_id)
+    doc.summary = None
+    doc.summary_status = "none"
+    db.query(Job).filter(Job.kind == "summary").delete()
+    db.commit()
+
+    summarize.backfill_summaries(db)
+
+    db.refresh(doc)
+    assert doc.summary
+    assert doc.summary_status == "queued"
+    assert db.query(Job).filter(Job.kind == "summary").count() == 1
+
+    summarize.backfill_summaries(db)
+    assert db.query(Job).filter(Job.kind == "summary").count() == 1
+
+
 def test_overview_question_cites_the_document(auth_client, db, monkeypatch):
     user = db.scalar(select(User).where(User.email == "a@example.com"))
     db.add(

@@ -1,16 +1,18 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.models import Chunk, Document, Job
 from app.services.llm import generate
+from app.services.pipeline import extractive_summary
 
 SUMMARY_MAX_ATTEMPTS = 2
 SAMPLE_CHUNKS = 20
 INPUT_CHARS = 16_000
+BACKFILL_LOCK = 0x53554D
 
 SUMMARY_PROMPT = (
     "Summarize the document below in 150 to 250 words of plain text. Cover its "
@@ -47,6 +49,28 @@ def make_summary(db: Session, document: Document) -> str:
             {"role": "user", "content": source},
         ]
     )
+
+
+def backfill_summaries(db: Session) -> None:
+    """Give documents ingested before this feature a summary and a job."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BACKFILL_LOCK})
+    documents = db.scalars(
+        select(Document).where(
+            Document.status == "done", Document.summary_status == "none"
+        )
+    ).all()
+    for document in documents:
+        document.summary = extractive_summary(db, document)
+        document.summary_status = "queued"
+        db.add(
+            Job(
+                user_id=document.user_id,
+                document_id=document.id,
+                kind="summary",
+                status="queued",
+            )
+        )
+    db.commit()
 
 
 def process_summary_job(job_id: UUID) -> None:

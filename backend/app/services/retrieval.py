@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models import Chunk
+from app.models import Chunk, Document
 from app.services.embed import embed_texts
 
 CANDIDATES = 30
@@ -15,6 +15,10 @@ RRF_K = 60
 EF_SEARCH = 200
 # Keep only word characters before stemming; the lexemes become to_tsquery syntax.
 WORD = re.compile(r"[^\w\s]")
+OVERVIEW = re.compile(
+    r"\b(summar\w*|overview|main points|what is this|what's this|document)\b",
+    re.IGNORECASE,
+)
 
 SEARCH_SQL = text(
     """
@@ -95,6 +99,38 @@ def _with_neighbours(db: Session, user_id: UUID, row) -> str:
         .order_by(Chunk.idx)
     ).all()
     return "\n".join(contents)
+
+
+def wants_overview(query: str) -> bool:
+    return OVERVIEW.search(query) is not None
+
+
+def overview_hits(db: Session, user_id: UUID, limit: int = 5) -> list[ChunkHit]:
+    documents = db.scalars(
+        select(Document)
+        .where(
+            Document.user_id == user_id,
+            Document.summary_status != "none",
+        )
+        .order_by(Document.created_at.desc())
+        .limit(limit)
+    ).all()
+    hits: list[ChunkHit] = []
+    for number, document in enumerate(documents, start=1):
+        summary = document.ai_summary or document.summary
+        if not summary:
+            continue
+        hits.append(
+            ChunkHit(
+                id=-number,
+                content=summary,
+                page=None,
+                document_id=document.id,
+                filename=document.filename,
+                score=0.0,
+            )
+        )
+    return hits
 
 
 def hybrid_search(

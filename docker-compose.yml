@@ -42,6 +42,18 @@ services:
       - uploads:/data
     restart: unless-stopped
 
+  summarizer:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: rag-app
+    command: ["python", "-m", "app.summarizer"]
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   uploads:

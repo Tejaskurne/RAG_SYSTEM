@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import delete, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -27,6 +27,7 @@ CLAIM_SQL = text(
     + STALE_AFTER
     + """')
               )
+          AND kind = :kind
           AND attempts < :max_attempts
         ORDER BY created_at
         FOR UPDATE SKIP LOCKED
@@ -37,8 +38,12 @@ CLAIM_SQL = text(
 )
 
 
-def claim_job(db: Session) -> Job | None:
-    row = db.execute(CLAIM_SQL, {"max_attempts": MAX_ATTEMPTS}).first()
+def claim_job(
+    db: Session, kind: str = "ingest", max_attempts: int = MAX_ATTEMPTS
+) -> Job | None:
+    row = db.execute(
+        CLAIM_SQL, {"max_attempts": max_attempts, "kind": kind}
+    ).first()
     db.commit()
     if row is None:
         return None
@@ -55,6 +60,7 @@ def _finish(
         datetime.now(timezone.utc) if status in ("done", "failed") else None
     )
     document.status = status
+    document.error = error
     db.commit()
 
 
@@ -80,12 +86,32 @@ def _store_batch(db: Session, document: Document, batch: list) -> None:
     db.flush()
 
 
+def _extractive_summary(db: Session, document: Document) -> str:
+    contents = db.scalars(
+        select(Chunk.content)
+        .where(Chunk.document_id == document.id)
+        .order_by(Chunk.idx)
+    ).all()
+    if not contents:
+        return ""
+    picked = contents[:3]
+    rest = contents[3:]
+    if rest:
+        step = max(1, len(rest) // 7)
+        picked += rest[::step][:7]
+    text = " ".join(picked)
+    return text[:2000].rsplit(" ", 1)[0] if len(text) > 2000 else text
+
+
 def process_job(job_id: UUID) -> None:
     with SessionLocal() as db:
         job = db.get(Job, job_id)
         if job is None or job.status != "running":
             return
         document = db.get(Document, job.document_id)
+        document.status = "running"
+        document.error = None
+        db.commit()
 
         # A retried or re-claimed job must not add a second copy of the chunks.
         db.execute(delete(Chunk).where(Chunk.document_id == job.document_id))
@@ -99,6 +125,20 @@ def process_job(job_id: UUID) -> None:
                     batch = []
             if batch:
                 _store_batch(db, document, batch)
+
+            try:
+                document.summary = _extractive_summary(db, document)
+                document.summary_status = "queued"
+                db.add(
+                    Job(
+                        user_id=document.user_id,
+                        document_id=document.id,
+                        kind="summary",
+                        status="queued",
+                    )
+                )
+            except Exception:  # noqa: BLE001 - the summary is optional
+                document.summary_status = "failed"
 
             _finish(db, job, document, "done", None)
         except NoTextError as exc:

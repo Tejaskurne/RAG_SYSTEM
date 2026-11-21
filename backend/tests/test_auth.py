@@ -1,6 +1,7 @@
+from pathlib import Path
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api import auth as auth_api
 from app.api.auth import _client_host
@@ -150,6 +151,55 @@ def test_many_failures_from_one_ip_are_blocked(client, monkeypatch):
         json={"email": "a@example.com", "password": "correct-horse"},
     )
     assert r.status_code == 429
+
+
+def test_signup_is_throttled_per_ip(client, monkeypatch):
+    monkeypatch.setattr(settings, "signup_ip_limit", 1)
+
+    assert signup(client, "a@example.com").status_code == 201
+    assert signup(client, "b@example.com").status_code == 429
+
+
+def test_logout_revokes_an_existing_token(client):
+    signup(client)
+    token = client.cookies.get("session")
+    client.post("/api/auth/logout")
+
+    client.cookies.set("session", token)
+
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_delete_account_removes_the_user_and_files(client, db):
+    signup(client)
+    assert (
+        client.post(
+            "/api/ingest/upload",
+            files={"file": ("notes.txt", b"hello world " * 10, "text/plain")},
+        ).status_code
+        == 202
+    )
+    user_id = db.scalar(select(User.id))
+    directory = Path(settings.storage_dir) / str(user_id)
+    assert directory.exists()
+
+    r = client.request(
+        "DELETE", "/api/auth/me", json={"password": "correct-horse"}
+    )
+
+    assert r.status_code == 204
+    db.expire_all()
+    assert db.scalar(select(func.count(User.id))) == 0
+    assert not directory.exists()
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_delete_account_needs_the_password(client):
+    signup(client)
+
+    r = client.request("DELETE", "/api/auth/me", json={"password": "wrong-pass"})
+
+    assert r.status_code == 401
 
 
 def test_successful_login_clears_failures(client):

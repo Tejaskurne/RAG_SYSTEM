@@ -30,9 +30,10 @@ def verify_password(password_hash: str, password: str) -> bool:
         return False
 
 
-def create_token(user_id: uuid.UUID) -> str:
+def create_token(user_id: uuid.UUID, token_version: int = 0) -> str:
     payload = {
         "sub": str(user_id),
+        "ver": token_version,
         "exp": datetime.now(timezone.utc) + timedelta(seconds=COOKIE_MAX_AGE),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
@@ -60,6 +61,6 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     except (jwt.InvalidTokenError, KeyError, ValueError):
         raise HTTPException(status_code=401, detail="Not authenticated") from None
     user = db.get(User, user_id)
-    if user is None:
+    if user is None or payload.get("ver", 0) != user.token_version:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user

@@ -34,6 +34,13 @@ def fake_query_embedding(monkeypatch):
     monkeypatch.setattr(retrieval, "embed_texts", lambda texts: [vec(1.0)])
 
 
+def test_global_daily_limit(auth_client, monkeypatch):
+    monkeypatch.setattr(settings, "global_daily_limit", 1)
+
+    assert auth_client.post("/api/chat", json={"message": "hello"}).status_code == 200
+    assert auth_client.post("/api/chat", json={"message": "again"}).status_code == 429
+
+
 @pytest.fixture
 def fake_llm(monkeypatch):
     fake = FakeLLM()

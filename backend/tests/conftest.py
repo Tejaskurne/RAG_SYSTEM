@@ -53,6 +53,7 @@ def clean_db(prepared_db):
             )
         )
     auth_api.FAILURES.clear()
+    auth_api.SIGNUPS.clear()
     shutil.rmtree(STORAGE_DIR, ignore_errors=True)
     Path(STORAGE_DIR).mkdir(parents=True, exist_ok=True)
     yield

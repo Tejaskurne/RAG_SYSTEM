@@ -99,8 +99,20 @@ def chat(
             ):
                 raise HTTPException(status_code=404, detail="Question not found")
 
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    if settings.global_daily_limit > 0:
+        total = db.scalar(
+            select(func.count(QuestionUsage.id)).where(
+                QuestionUsage.created_at >= since
+            )
+        )
+        if total >= settings.global_daily_limit:
+            raise HTTPException(
+                status_code=429,
+                detail="The shared daily question limit is reached. Try again tomorrow.",
+            )
+
     if settings.chat_daily_limit > 0:
-        since = datetime.now(timezone.utc) - timedelta(days=1)
         used = db.scalar(
             select(func.count(QuestionUsage.id)).where(
                 QuestionUsage.user_id == user.id,

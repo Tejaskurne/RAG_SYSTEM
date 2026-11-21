@@ -1,4 +1,6 @@
 import ipaddress
+import shutil
+from pathlib import Path
 from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -17,7 +19,7 @@ from app.auth import (
 from app.config import settings
 from app.db import get_db
 from app.models import User
-from app.schemas import LoginIn, SignupIn, UserOut
+from app.schemas import DeleteAccountIn, LoginIn, SignupIn, UserOut
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -27,6 +29,8 @@ MAX_IP_FAILURES = 50
 FAILURE_WINDOW_SECONDS = 15 * 60
 PRUNE_AT = 10_000
 FAILURES: dict[str, tuple[int, float]] = {}
+SIGNUPS: dict[str, list[float]] = {}
+SIGNUP_WINDOW_SECONDS = 3600
 
 # Temporary: signup is open, but capped at 20 accounts. Raise MAX_USERS (or
 # remove the check) when the server can handle more users.
@@ -92,8 +96,31 @@ def _is_locked(key: str, limit: int = MAX_FAILURES) -> bool:
     return True
 
 
+def _signup_allowed(host: str) -> bool:
+    now = monotonic()
+    recent = [
+        stamp
+        for stamp in SIGNUPS.get(host, [])
+        if now - stamp < SIGNUP_WINDOW_SECONDS
+    ]
+    SIGNUPS[host] = recent
+    return len(recent) < settings.signup_ip_limit
+
+
 @router.post("/signup", response_model=UserOut, status_code=201)
-def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)):
+def signup(
+    body: SignupIn,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    host = _client_host(request)
+    if not _signup_allowed(host):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many signups from this address. Try again later.",
+        )
+
     if not settings.allow_signup and db.scalar(select(User.id).limit(1)) is not None:
         raise HTTPException(status_code=403, detail="Signup is closed")
 
@@ -117,7 +144,8 @@ def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)):
             status_code=409, detail="Email already registered"
         ) from None
     db.refresh(user)
-    set_session_cookie(response, create_token(user.id))
+    SIGNUPS.setdefault(host, []).append(monotonic())
+    set_session_cookie(response, create_token(user.id, user.token_version))
     return user
 
 
@@ -148,14 +176,37 @@ def login(
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     FAILURES.pop(key, None)
-    set_session_cookie(response, create_token(user.id))
+    set_session_cookie(response, create_token(user.id, user.token_version))
     return user
 
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(
+    response: Response,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    user.token_version += 1
+    db.commit()
     response.delete_cookie("session", path="/")
     return {"ok": True}
+
+
+@router.delete("/me", status_code=204)
+def delete_account(
+    body: DeleteAccountIn,
+    response: Response,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(user.password_hash, body.password):
+        raise HTTPException(status_code=401, detail="Invalid password")
+
+    user_id = user.id
+    db.delete(user)
+    db.commit()
+    shutil.rmtree(Path(settings.storage_dir) / str(user_id), ignore_errors=True)
+    response.delete_cookie("session", path="/")
 
 
 @router.get("/me", response_model=UserOut)

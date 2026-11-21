@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.models import Chunk, Document, Job
-from app.services.chunk import chunk_pages
+from app.services.chunk import iter_chunks
 from app.services.embed import embed_texts
-from app.services.extract import NoTextError, extract
+from app.services.extract import NoTextError, iter_pages
 
 MAX_ATTEMPTS = 3
 EMBED_BATCH = 32
@@ -58,6 +58,28 @@ def _finish(
     db.commit()
 
 
+def _store_batch(db: Session, document: Document, batch: list) -> None:
+    vectors: list[list[float]] = []
+    for offset in range(0, len(batch), EMBED_BATCH):
+        part = batch[offset : offset + EMBED_BATCH]
+        vectors.extend(embed_texts([c.content for c in part]))
+
+    db.add_all(
+        [
+            Chunk(
+                user_id=document.user_id,
+                document_id=document.id,
+                page=chunk.page,
+                idx=chunk.idx,
+                content=chunk.content,
+                embedding=vector,
+            )
+            for chunk, vector in zip(batch, vectors, strict=True)
+        ]
+    )
+    db.flush()
+
+
 def process_job(job_id: UUID) -> None:
     with SessionLocal() as db:
         job = db.get(Job, job_id)
@@ -69,31 +91,14 @@ def process_job(job_id: UUID) -> None:
         db.execute(delete(Chunk).where(Chunk.document_id == job.document_id))
 
         try:
-            pages = extract(Path(document.storage_path))
-            chunks = chunk_pages(pages)
-
-            for start in range(0, len(chunks), INSERT_BATCH):
-                batch = chunks[start : start + INSERT_BATCH]
-
-                vectors: list[list[float]] = []
-                for offset in range(0, len(batch), EMBED_BATCH):
-                    part = batch[offset : offset + EMBED_BATCH]
-                    vectors.extend(embed_texts([c.content for c in part]))
-
-                db.add_all(
-                    [
-                        Chunk(
-                            user_id=document.user_id,
-                            document_id=document.id,
-                            page=chunk.page,
-                            idx=chunk.idx,
-                            content=chunk.content,
-                            embedding=vector,
-                        )
-                        for chunk, vector in zip(batch, vectors, strict=True)
-                    ]
-                )
-                db.flush()
+            batch = []
+            for chunk in iter_chunks(iter_pages(Path(document.storage_path))):
+                batch.append(chunk)
+                if len(batch) == INSERT_BATCH:
+                    _store_batch(db, document, batch)
+                    batch = []
+            if batch:
+                _store_batch(db, document, batch)
 
             _finish(db, job, document, "done", None)
         except NoTextError as exc:

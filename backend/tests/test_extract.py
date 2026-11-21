@@ -4,8 +4,16 @@ import fitz
 import pytest
 from docx import Document as Docx
 
+from app.config import settings
 from app.services import extract as extract_module
-from app.services.extract import NoTextError, extract
+from app.services.chunk import iter_chunks
+from app.services.extract import (
+    NoTextError,
+    Page,
+    TooBigError,
+    extract,
+    iter_pages,
+)
 
 
 def make_pdf(tmp_path, pages):
@@ -74,3 +82,27 @@ def test_txt_under_50_chars_raises(tmp_path):
     path.write_text("too short", encoding="utf-8")
     with pytest.raises(NoTextError):
         extract(path)
+
+
+def test_txt_character_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "max_doc_chars", 100)
+    path = tmp_path / "big.txt"
+    path.write_text("word " * 500, encoding="utf-8")
+
+    with pytest.raises(TooBigError):
+        list(iter_pages(path))
+
+
+def test_pdf_page_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "max_doc_pages", 2)
+    path = make_pdf(tmp_path, ["one " * 20, "two " * 20, "three " * 20])
+
+    with pytest.raises(TooBigError):
+        list(iter_pages(path))
+
+
+def test_iter_chunks_keeps_running_index():
+    chunks = list(iter_chunks([Page(1, "one. two."), Page(2, "three. four.")]))
+
+    assert [c.idx for c in chunks] == list(range(len(chunks)))
+    assert {c.page for c in chunks} == {1, 2}

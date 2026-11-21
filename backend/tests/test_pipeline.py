@@ -74,7 +74,7 @@ def test_transient_error_requeues_then_fails(db, make_document, monkeypatch):
     def boom(path):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(pipeline, "extract", boom)
+    monkeypatch.setattr(pipeline, "iter_pages", boom)
     job = make_document("a.txt", b"text " * 20)
 
     run_job(db, job.id)

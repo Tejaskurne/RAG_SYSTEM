@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from app.services.extract import Page
@@ -28,13 +29,12 @@ def _units(text: str, size: int) -> list[str]:
     return units
 
 
-def chunk_pages(
-    pages: list[Page], size: int = 800, overlap: int = 160
-) -> list[ChunkData]:
+def iter_chunks(
+    pages: Iterable[Page], size: int = 800, overlap: int = 160
+) -> Iterator[ChunkData]:
     if overlap >= size:
         raise ValueError("overlap must be smaller than size")
 
-    chunks: list[ChunkData] = []
     idx = 0
     for page in pages:
         units = _units(page.text, size)
@@ -49,12 +49,10 @@ def chunk_pages(
                 length += extra
                 end += 1
 
-            chunks.append(
-                ChunkData(
-                    page=page.page,
-                    idx=idx,
-                    content=" ".join(units[start:end]),
-                )
+            yield ChunkData(
+                page=page.page,
+                idx=idx,
+                content=" ".join(units[start:end]),
             )
             idx += 1
             if end == len(units):
@@ -68,4 +66,8 @@ def chunk_pages(
                 repeated += len(units[back]) + 1
             start = back
 
-    return chunks
+
+def chunk_pages(
+    pages: list[Page], size: int = 800, overlap: int = 160
+) -> list[ChunkData]:
+    return list(iter_chunks(pages, size, overlap))

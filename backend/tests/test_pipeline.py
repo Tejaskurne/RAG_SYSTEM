@@ -66,7 +66,9 @@ def test_textless_pdf_fails_without_retry(db, make_document):
     failed = db.get(Job, job.id)
     assert failed.status == "failed"
     assert "no extractable text" in failed.error
-    assert db.get(Document, job.document_id).status == "failed"
+    document = db.get(Document, job.document_id)
+    assert document.status == "failed"
+    assert document.error == failed.error
     assert db.query(Chunk).count() == 0
 
 

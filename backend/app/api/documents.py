@@ -81,6 +81,31 @@ def list_documents(
     ).all()
 
 
+@router.post("/documents/{document_id}/retry", status_code=202)
+def retry_document(
+    document_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    document = db.get(Document, document_id)
+    if document is None or document.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.status != "failed":
+        raise HTTPException(status_code=409, detail="Only failed documents can retry")
+
+    document.status = "queued"
+    document.error = None
+    job = Job(
+        user_id=user.id,
+        document_id=document.id,
+        kind="ingest",
+        status="queued",
+    )
+    db.add(job)
+    db.commit()
+    return {"job_id": job.id}
+
+
 @router.delete("/documents/{document_id}", status_code=204)
 def delete_document(
     document_id: uuid.UUID,

@@ -1,7 +1,9 @@
 import uuid
 from pathlib import Path
 
-from app.models import Chunk, Document
+from sqlalchemy import func, select
+
+from app.models import Chunk, Document, Job
 
 
 def upload(client, name="notes.txt"):
@@ -73,6 +75,47 @@ def test_documents_are_paginated(auth_client):
     assert len(first) == 2
     assert len(second) == 1
     assert {d["id"] for d in first + second} == ids
+
+
+def test_failed_document_can_be_retried(auth_client, db):
+    body = upload(auth_client)
+    doc = db.get(Document, uuid.UUID(body["document_id"]))
+    doc.status = "failed"
+    doc.error = "boom"
+    db.commit()
+
+    r = auth_client.post(f"/api/documents/{doc.id}/retry")
+
+    assert r.status_code == 202
+    db.refresh(doc)
+    assert (doc.status, doc.error) == ("queued", None)
+    assert (
+        db.scalar(
+            select(func.count(Job.id)).where(Job.document_id == doc.id)
+        )
+        == 2
+    )
+
+
+def test_retry_rejects_a_document_that_is_not_failed(auth_client, db):
+    body = upload(auth_client)
+    doc = db.get(Document, uuid.UUID(body["document_id"]))
+    doc.status = "done"
+    db.commit()
+
+    assert auth_client.post(f"/api/documents/{doc.id}/retry").status_code == 409
+
+
+def test_document_error_is_listed(auth_client, db):
+    body = upload(auth_client)
+    doc = db.get(Document, uuid.UUID(body["document_id"]))
+    doc.status = "failed"
+    doc.error = "no extractable text"
+    db.commit()
+
+    row = auth_client.get("/api/documents").json()[0]
+
+    assert row["error"] == "no extractable text"
 
 
 def test_job_status_is_scoped(auth_client, other_client):

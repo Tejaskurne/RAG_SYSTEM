@@ -61,6 +61,7 @@ class DocumentOut(BaseModel):
     id: uuid.UUID
     filename: str
     status: str
+    error: str | None = None
     created_at: datetime
 
 

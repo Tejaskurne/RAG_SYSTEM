@@ -64,6 +64,17 @@ def test_cannot_delete_another_users_document(auth_client, other_client, db):
     assert db.get(Document, uuid.UUID(body["document_id"])) is not None
 
 
+def test_documents_are_paginated(auth_client):
+    ids = {upload(auth_client, f"doc{i}.txt")["document_id"] for i in range(3)}
+
+    first = auth_client.get("/api/documents?limit=2").json()
+    second = auth_client.get("/api/documents?limit=2&offset=2").json()
+
+    assert len(first) == 2
+    assert len(second) == 1
+    assert {d["id"] for d in first + second} == ids
+
+
 def test_job_status_is_scoped(auth_client, other_client):
     body = upload(auth_client)
 

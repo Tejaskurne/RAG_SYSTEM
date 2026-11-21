@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -210,6 +210,8 @@ def chat(
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
 def messages(
     conversation_id: uuid.UUID,
+    before_id: int | None = None,
+    limit: int = Query(200, ge=1, le=500),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -217,15 +219,17 @@ def messages(
     if conversation is None or conversation.user_id != user.id:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    return db.scalars(
-        select(Message)
-        .where(Message.conversation_id == conversation.id)
-        .order_by(Message.id)
-    ).all()
+    query = select(Message).where(Message.conversation_id == conversation.id)
+    if before_id is not None:
+        query = query.where(Message.id < before_id)
+    rows = db.scalars(query.order_by(Message.id.desc()).limit(limit)).all()
+    return list(rows)[::-1]
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
 def conversations(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -233,6 +237,8 @@ def conversations(
         select(Conversation)
         .where(Conversation.user_id == user.id)
         .order_by(Conversation.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     ).all()
 
 

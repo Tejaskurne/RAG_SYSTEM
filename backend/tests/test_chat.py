@@ -77,6 +77,52 @@ def seed_chunks(db, auth_client):
     return doc
 
 
+def make_conversation(db, title):
+    user = db.execute(
+        select(User).where(User.email == "a@example.com")
+    ).scalar_one()
+    conversation = Conversation(user_id=user.id, title=title)
+    db.add(conversation)
+    db.commit()
+    return conversation
+
+
+def test_conversations_are_paginated(auth_client, db):
+    made = [make_conversation(db, f"chat {i}") for i in range(3)]
+
+    first = auth_client.get("/api/conversations?limit=2").json()
+    second = auth_client.get("/api/conversations?limit=2&offset=2").json()
+
+    ids = {c["id"] for c in first} | {c["id"] for c in second}
+    assert len(first) == 2
+    assert len(second) == 1
+    assert ids == {str(c.id) for c in made}
+
+
+def test_messages_return_the_last_page_ascending(auth_client, db):
+    conversation = make_conversation(db, "chat")
+    for i in range(5):
+        db.add(
+            Message(
+                conversation_id=conversation.id,
+                role="user",
+                content=f"message {i}",
+            )
+        )
+    db.commit()
+
+    last = auth_client.get(
+        f"/api/conversations/{conversation.id}/messages?limit=2"
+    ).json()
+    older = auth_client.get(
+        f"/api/conversations/{conversation.id}/messages"
+        f"?limit=2&before_id={last[0]['id']}"
+    ).json()
+
+    assert [m["content"] for m in last] == ["message 3", "message 4"]
+    assert [m["content"] for m in older] == ["message 1", "message 2"]
+
+
 def send(client, message, conversation_id=None):
     body = {"message": message}
     if conversation_id:

@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -67,6 +67,8 @@ def upload(
 
 @router.get("/documents", response_model=list[DocumentOut])
 def list_documents(
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -74,6 +76,8 @@ def list_documents(
         select(Document)
         .where(Document.user_id == user.id)
         .order_by(Document.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     ).all()
 
 

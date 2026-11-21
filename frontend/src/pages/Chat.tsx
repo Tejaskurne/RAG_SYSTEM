@@ -28,12 +28,26 @@ export default function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const activeIdRef = useRef(activeId);
+  const skipScroll = useRef(false);
+  const busyKey = activeId ?? "new";
+  const busyHere = busy[busyKey] ?? false;
+
+  function setBusyFor(key: string, value: boolean) {
+    setBusy((current) => {
+      const next = { ...current };
+      if (value) next[key] = true;
+      else delete next[key];
+      return next;
+    });
+  }
 
   useEffect(() => {
     let alive = true;
@@ -43,6 +57,7 @@ export default function Chat() {
     setInput("");
     if (inputRef.current) inputRef.current.style.height = "auto";
 
+    setHasOlder(false);
     if (!activeId) {
       setMessages([]);
       setLoading(false);
@@ -51,9 +66,14 @@ export default function Chat() {
 
     setLoading(true);
     api
-      .get<ChatMessage[]>(`/api/conversations/${activeId}/messages`)
+      .get<ChatMessage[]>(
+        `/api/conversations/${activeId}/messages?limit=200`,
+      )
       .then((loaded) => {
-        if (alive) setMessages(loaded);
+        if (alive) {
+          setMessages(loaded);
+          setHasOlder(loaded.length === 200);
+        }
       })
       .catch((err) => {
         if (alive) {
@@ -73,8 +93,12 @@ export default function Chat() {
   }, [activeId]);
 
   useEffect(() => {
+    if (skipScroll.current) {
+      skipScroll.current = false;
+      return;
+    }
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, busy]);
+  }, [messages, busyHere]);
 
   function grow(event: ChangeEvent<HTMLTextAreaElement>) {
     setInput(event.target.value);
@@ -88,8 +112,26 @@ export default function Chat() {
     if (inputRef.current) inputRef.current.style.height = "auto";
   }
 
+  async function loadOlder() {
+    const first = messages[0];
+    if (!activeId || typeof first?.id !== "number" || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const older = await api.get<ChatMessage[]>(
+        `/api/conversations/${activeId}/messages?limit=200&before_id=${first.id}`,
+      );
+      skipScroll.current = true;
+      setMessages((current) => [...older, ...current]);
+      setHasOlder(older.length === 200);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load older messages");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
   function startEdit(message: ChatMessage) {
-    if (busy || typeof message.id !== "number") return;
+    if (busyHere || typeof message.id !== "number") return;
     setEditingId(message.id);
     setInput(message.content);
     setError("");
@@ -106,9 +148,10 @@ export default function Chat() {
   async function send(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const text = input.trim();
-    if (!text || busy) return;
+    if (!text || busyHere) return;
 
     const startedIn = activeId;
+    const startedKey = startedIn ?? "new";
     const wasEditing = editingId;
     const previous = messages;
     const base =
@@ -121,7 +164,7 @@ export default function Chat() {
       content: text,
     };
 
-    setBusy(true);
+    setBusyFor(startedKey, true);
     setError("");
     resetComposer();
     setMessages([...base, localUser]);
@@ -154,7 +197,10 @@ export default function Chat() {
         const saved = await api.get<ChatMessage[]>(
           `/api/conversations/${activeId}/messages`,
         );
-        if (activeIdRef.current === startedIn) setMessages(saved);
+        if (activeIdRef.current === startedIn) {
+          setMessages(saved);
+          setHasOlder(saved.length === 200);
+        }
       } catch {
         // Keep the optimistic turns; ids return on the next reload.
       }
@@ -166,7 +212,7 @@ export default function Chat() {
       setEditingId(wasEditing);
       setError(err instanceof Error ? err.message : "Could not send the message");
     } finally {
-      setBusy(false);
+      setBusyFor(startedKey, false);
     }
   }
 
@@ -209,12 +255,25 @@ export default function Chat() {
               </p>
             </div>
           ) : (
-            messages.map((message) => (
-              <Message key={message.id} message={message} onEdit={startEdit} />
-            ))
+            <>
+              {hasOlder && (
+                <div className="load-older">
+                  <button
+                    className="link"
+                    onClick={() => void loadOlder()}
+                    disabled={loadingOlder}
+                  >
+                    {loadingOlder ? "Loading…" : "Load older"}
+                  </button>
+                </div>
+              )}
+              {messages.map((message) => (
+                <Message key={message.id} message={message} onEdit={startEdit} />
+              ))}
+            </>
           )}
 
-          {busy && (
+          {busyHere && (
             <div className="message assistant">
               <span className="bot-mark" aria-hidden="true" />
               <div className="message-body">
@@ -254,7 +313,7 @@ export default function Chat() {
               placeholder="Ask about your documents"
               aria-label="Message"
               maxLength={4000}
-              disabled={busy}
+              disabled={busyHere}
             />
             <div className="composer-actions">
               <button
@@ -269,10 +328,10 @@ export default function Chat() {
               <button
                 className="send"
                 type="submit"
-                disabled={busy || input.trim() === ""}
+                disabled={busyHere || input.trim() === ""}
                 aria-label="Send message"
               >
-                {busy ? "…" : "↑"}
+                {busyHere ? "…" : "↑"}
               </button>
             </div>
           </div>

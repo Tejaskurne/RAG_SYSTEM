@@ -1,3 +1,4 @@
+import Markdown from "./Markdown";
 import Sources from "./Sources";
 import type { ChatMessage } from "../types";
 
@@ -15,7 +16,9 @@ export default function Message({
       )}
 
       <div className="message-body">
-        <div className="bubble">{message.content}</div>
+        <div className="bubble">
+          <Markdown text={message.content} />
+        </div>
 
         {message.role === "assistant" && message.sources && (
           <Sources sources={message.sources} />

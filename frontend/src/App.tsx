@@ -9,14 +9,25 @@ import {
   useNavigate,
 } from "react-router-dom";
 
-import { api, type User } from "./api";
+import { api, setUnauthorizedHandler, type User } from "./api";
 import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
 import Login from "./pages/Login";
 import type { Conversation, ShellContext } from "./types";
 
-function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
+const CONVERSATION_PAGE = 50;
+
+function Shell({
+  me,
+  onLogout,
+  onDeleteAccount,
+}: {
+  me: User | null;
+  onLogout: () => void;
+  onDeleteAccount: () => void;
+}) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [limit, setLimit] = useState(CONVERSATION_PAGE);
   const [drawer, setDrawer] = useState(false);
   const [error, setError] = useState("");
   const location = useLocation();
@@ -24,11 +35,13 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
 
   const reloadConversations = useCallback(async () => {
     try {
-      setConversations(await api.get<Conversation[]>("/api/conversations"));
+      setConversations(
+        await api.get<Conversation[]>(`/api/conversations?limit=${limit}`),
+      );
     } catch {
       // The sidebar keeps the last list; the pages show their own errors.
     }
-  }, []);
+  }, [limit]);
 
   useEffect(() => {
     if (!me) return;
@@ -121,6 +134,14 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
               ))}
             </ul>
           )}
+          {conversations.length === limit && (
+            <button
+              className="link show-more"
+              onClick={() => setLimit(limit + CONVERSATION_PAGE)}
+            >
+              Show more
+            </button>
+          )}
         </div>
 
         <div className="sidebar-footer">
@@ -134,6 +155,9 @@ function Shell({ me, onLogout }: { me: User | null; onLogout: () => void }) {
           </span>
           <button className="link" onClick={onLogout}>
             Log out
+          </button>
+          <button className="link danger" onClick={onDeleteAccount}>
+            Delete account
           </button>
         </div>
       </aside>
@@ -160,10 +184,37 @@ export default function App() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setMe(null);
+      navigate("/login");
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [navigate]);
+
   async function logout() {
     await api.post("/api/auth/logout").catch(() => undefined);
     setMe(null);
     navigate("/login");
+  }
+
+  async function deleteAccount() {
+    if (
+      !window.confirm(
+        "Delete your account, every document and every chat? This cannot be undone.",
+      )
+    ) {
+      return;
+    }
+    const password = window.prompt("Enter your password to delete the account");
+    if (!password) return;
+    try {
+      await api.del("/api/auth/me", { password });
+      setMe(null);
+      navigate("/login");
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "Could not delete the account");
+    }
   }
 
   if (loading) return <p className="center">Loading…</p>;
@@ -176,7 +227,11 @@ export default function App() {
           me ? <Navigate to="/documents" replace /> : <Login onAuthed={setMe} />
         }
       />
-      <Route element={<Shell me={me} onLogout={logout} />}>
+      <Route
+        element={
+          <Shell me={me} onLogout={logout} onDeleteAccount={deleteAccount} />
+        }
+      >
         <Route path="/documents" element={<Documents />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/chat/:conversationId" element={<Chat />} />

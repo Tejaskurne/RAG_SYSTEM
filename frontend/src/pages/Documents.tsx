@@ -9,22 +9,26 @@ type Doc = {
   id: string;
   filename: string;
   status: string;
+  error?: string | null;
   created_at: string;
 };
+
+const PAGE = 200;
 
 export default function Documents() {
   const { openSidebar } = useOutletContext<ShellContext>();
   const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [limit, setLimit] = useState(PAGE);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      setDocs(await api.get<Doc[]>("/api/documents"));
+      setDocs(await api.get<Doc[]>(`/api/documents?limit=${limit}`));
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load documents");
     }
-  }, []);
+  }, [limit]);
 
   useEffect(() => {
     void load();
@@ -39,6 +43,15 @@ export default function Documents() {
     const timer = window.setInterval(() => void load(), 3000);
     return () => window.clearInterval(timer);
   }, [pending, load]);
+
+  async function retry(doc: Doc) {
+    try {
+      await api.post(`/api/documents/${doc.id}/retry`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retry the document");
+    }
+  }
 
   async function remove(doc: Doc) {
     if (!window.confirm(`Delete ${doc.filename}? Its chunks are removed too.`)) return;
@@ -96,13 +109,27 @@ export default function Documents() {
                 {docs.map((doc) => (
                   <li key={doc.id}>
                     <span>{doc.filename}</span>
+                    {doc.error && <span className="doc-error">{doc.error}</span>}
                     <span className={`badge ${doc.status}`}>{doc.status}</span>
+                    {doc.status === "failed" && (
+                      <button className="link" onClick={() => retry(doc)}>
+                        Retry
+                      </button>
+                    )}
                     <button className="link danger" onClick={() => remove(doc)}>
                       Delete
                     </button>
                   </li>
                 ))}
               </ul>
+            )}
+            {docs !== null && docs.length === limit && (
+              <button
+                className="link show-more"
+                onClick={() => setLimit(limit + PAGE)}
+              >
+                Show more
+              </button>
             )}
           </section>
         </div>

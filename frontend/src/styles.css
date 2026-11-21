@@ -501,6 +501,58 @@ textarea:focus {
   color: var(--body);
 }
 
+.bubble p {
+  margin: 0 0 10px;
+}
+
+.bubble p:last-child {
+  margin-bottom: 0;
+}
+
+.bubble ul,
+.bubble ol {
+  margin: 8px 0 10px;
+  padding-left: 24px;
+}
+
+.bubble li {
+  margin: 3px 0;
+}
+
+.bubble pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.bubble pre code {
+  padding: 0;
+  background: none;
+}
+
+.bubble code {
+  padding: 1px 4px;
+  background: var(--blue-soft);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.load-older {
+  text-align: center;
+}
+
+.show-more {
+  margin-top: 10px;
+}
+
+.doc-error {
+  color: var(--error);
+  font-size: 13px;
+}
+
 .bot-mark {
   flex: 0 0 26px;
   width: 26px;

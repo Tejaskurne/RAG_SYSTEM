@@ -183,12 +183,3 @@ Secrets live in `.env`, which is gitignored and must never be committed:
   (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, CSP, `Cache-Control: no-store` on API/HTML).
 
-## Roadmap / what's not included
-
-Password reset, document sharing, streaming chat, OCR, image support, and
-website import are intentionally out of scope. Contributions welcome — open an
-issue to discuss first.
-
-## License
-
-[Add your license here — e.g. MIT]

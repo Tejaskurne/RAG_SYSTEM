@@ -37,7 +37,7 @@
 **Files:**
 - Create: `docker-compose.yml`, `.env.example`
 - Modify: `.gitignore`
-- Delete from git: `temp/private document`, `app/__pycache__/*.pyc`
+- Delete from git: private files, `app/__pycache__/*.pyc`
 
 **Interfaces:**
 - Produces: a `db` service reachable at `localhost:5432`, database `rag`.
@@ -73,7 +73,7 @@ Expected: one row with a version number.
 - [ ] **Step 3: Update `.gitignore` and untrack private files**
 
 Ignore: `.env`, `venv/`, `env/`, `__pycache__/`, `*.pyc`, `temp/`, `data/`, `node_modules/`, `dist/`, `.pytest_cache/`, `graphify-out/`.
-Run: `git rm -r --cached app/__pycache__ "temp/private document"`
+Run: `git rm -r --cached app/__pycache__ temp/`
 Note: private files were removed from history with `git filter-repo` and a force-push.
 
 - [ ] **Step 4: Write `.env.example`**
@@ -90,7 +90,7 @@ STORAGE_DIR=/data
 
 ```bash
 git add docker-compose.yml .env.example .gitignore
-git rm --cached -r app/__pycache__ "temp/private document"
+git rm --cached -r app/__pycache__ temp/
 git commit -m "chore: add postgres+pgvector service, ignore private files"
 ```
 

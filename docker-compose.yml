@@ -22,10 +22,15 @@ services:
       dockerfile: backend/Dockerfile
     image: rag-app
     env_file: .env
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
     depends_on:
       db:
         condition: service_healthy
     ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -42,9 +47,14 @@ services:
     image: rag-app
     command: ["python", "-m", "app.worker"]
     env_file: .env
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
     depends_on:
       db:
         condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -61,9 +71,14 @@ services:
     image: rag-app
     command: ["python", "-m", "app.summarizer"]
     env_file: .env
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
     depends_on:
       db:
         condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
     security_opt:
       - no-new-privileges:true
     cap_drop:

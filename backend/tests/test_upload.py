@@ -132,6 +132,26 @@ def test_upload_without_cookie_401(client):
     assert upload(client).status_code == 401
 
 
+def test_anonymous_upload_is_rejected_before_parsing(client, monkeypatch):
+    def explode(*_args, **_kwargs):
+        raise AssertionError("the upload endpoint ran for an anonymous request")
+
+    monkeypatch.setattr(documents, "save_upload", explode)
+
+    assert upload(client, data=b"x" * (2 * 1024 * 1024)).status_code == 401
+    assert [p for p in Path(settings.storage_dir).rglob("*") if p.is_file()] == []
+
+
+def test_forged_cookie_is_rejected_before_parsing(client, monkeypatch):
+    def explode(*_args, **_kwargs):
+        raise AssertionError("the upload endpoint ran for a forged cookie")
+
+    monkeypatch.setattr(documents, "save_upload", explode)
+    client.cookies.set("session", "not-a-real-jwt")
+
+    assert upload(client, data=b"x" * (2 * 1024 * 1024)).status_code == 401
+
+
 def test_upload_belongs_to_the_logged_in_user(auth_client, db):
     upload(auth_client)
     doc = db.execute(select(Document)).scalar_one()

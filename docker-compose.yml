@@ -5,7 +5,9 @@ services:
     environment:
       POSTGRES_DB: rag
       POSTGRES_USER: rag
-      POSTGRES_PASSWORD: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    security_opt:
+      - no-new-privileges:true
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
@@ -24,6 +26,11 @@ services:
       db:
         condition: service_healthy
     ports: ["127.0.0.1:8000:8000"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
     volumes:
       - uploads:/data
     restart: unless-stopped
@@ -38,6 +45,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
     volumes:
       - uploads:/data
     restart: unless-stopped
@@ -52,6 +64,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
     restart: unless-stopped
 
 volumes:

@@ -32,9 +32,7 @@ FAILURES: dict[str, tuple[int, float]] = {}
 SIGNUPS: dict[str, list[float]] = {}
 SIGNUP_WINDOW_SECONDS = 3600
 
-# Temporary: signup is open, but capped at 20 accounts. Raise MAX_USERS (or
-# remove the check) when the server can handle more users.
-MAX_USERS = 20
+# Temporary: signup stays open, but the account count is capped.
 SIGNUP_LOCK = 0x5347  # arbitrary; serializes the cap check across requests
 
 
@@ -127,7 +125,7 @@ def signup(
     # Serialize the count and insert so two simultaneous signups cannot both
     # take the last slot.
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SIGNUP_LOCK})
-    if db.scalar(select(func.count(User.id))) >= MAX_USERS:
+    if db.scalar(select(func.count(User.id))) >= settings.max_users:
         raise HTTPException(status_code=403, detail="Signup limit reached")
 
     email = body.email.strip().lower()

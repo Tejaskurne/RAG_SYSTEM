@@ -34,9 +34,10 @@ TLS proxy in front and keep the app port private:
      caddy:2
    ```
 
-3. Set `COOKIE_SECURE=true` and
-   `TRUSTED_PROXIES=172.16.0.0/12` (or your proxy's real CIDR) in `.env`, then
-   restart the backend. HSTS is sent only when `COOKIE_SECURE=true`.
+3. Set `COOKIE_SECURE=true`, `TRUSTED_PROXIES=172.16.0.0/12` (or your proxy's
+   real CIDR), and a random `POSTGRES_PASSWORD` in `.env`. Keep the password in
+   `DATABASE_URL` the same, then restart. HSTS is sent only when
+   `COOKIE_SECURE=true`. Set `ALLOW_SIGNUP=false` if this is a private instance.
 
 Without that proxy, do not forward the port: the app speaks plain HTTP.
 
@@ -44,7 +45,8 @@ Without that proxy, do not forward the port: the app speaks plain HTTP.
 
 | `.env` variable | meaning |
 |---|---|
-| `DATABASE_URL` | Postgres connection; leave as-is for Compose |
+| `DATABASE_URL` | Postgres connection; keep the password equal to `POSTGRES_PASSWORD` |
+| `POSTGRES_PASSWORD` | database password; Compose refuses to start without it |
 | `JWT_SECRET` | random 64 hex chars; changing it logs everyone out |
 | `OPENROUTER_API_KEY` | your OpenRouter key; without it chat answers fail with 502 |
 | `LLM_MODEL` | OpenRouter model id, default `nvidia/nemotron-3-ultra-550b-a55b:free` |
@@ -58,7 +60,8 @@ Without that proxy, do not forward the port: the app speaks plain HTTP.
 | `CHAT_DAILY_LIMIT` | questions per user per day; `0` disables the cap |
 | `GLOBAL_DAILY_LIMIT` | questions across all users per day; `0` disables the cap |
 | `SIGNUP_IP_LIMIT` | signups per IP per hour, default 5 |
-| `ALLOW_SIGNUP` | `true` allows signup, capped at 20 total users; `false` closes signup once one account exists |
+| `MAX_USERS` | total account cap, default 20 |
+| `ALLOW_SIGNUP` | `true` allows signup; `false` closes signup once one account exists |
 | `TRUSTED_PROXIES` | comma-separated proxy IPs/CIDRs allowed to set `X-Forwarded-For` |
 
 ## Data

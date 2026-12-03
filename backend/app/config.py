@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     chat_daily_limit: int = 200
     global_daily_limit: int = 1000
     signup_ip_limit: int = 5
+    max_users: int = 20
     allow_signup: bool = True
     trusted_proxies: str = ""
 

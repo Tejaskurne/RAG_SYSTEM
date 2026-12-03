@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
+from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
+import jwt
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -9,6 +11,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api import auth, chat, documents
+from app.auth import COOKIE_NAME
 from app.config import settings
 from app.db import engine, init_db
 
@@ -16,6 +19,21 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 UPLOAD_PATH = "/api/ingest/upload"
 UPLOAD_SLACK = 1024 * 1024  # multipart headers and boundaries
 JSON_LIMIT = 1024 * 1024
+
+
+def _has_session(scope: Scope) -> bool:
+    header = dict(scope["headers"]).get(b"cookie", b"").decode("latin-1")
+    try:
+        morsel = SimpleCookie(header).get(COOKIE_NAME)
+    except CookieError:
+        return False
+    if morsel is None:
+        return False
+    try:
+        jwt.decode(morsel.value, settings.jwt_secret, algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        return False
+    return True
 
 
 class BodyLimit:
@@ -34,6 +52,12 @@ class BodyLimit:
             return
 
         is_upload = scope["path"] == UPLOAD_PATH
+        if is_upload and not _has_session(scope):
+            # Reject before FastAPI parses (and spools) an anonymous upload.
+            response = JSONResponse({"detail": "Not authenticated"}, status_code=401)
+            await response(scope, receive, send)
+            return
+
         limit = settings.upload_max_bytes + UPLOAD_SLACK if is_upload else JSON_LIMIT
         detail = "File is too large" if is_upload else "Request body is too large"
 
@@ -98,7 +122,13 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Private RAG", lifespan=lifespan)
+app = FastAPI(
+    title="Private RAG",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 app.add_middleware(BodyLimit)
 app.add_middleware(SecurityHeaders)
 app.include_router(auth.router)

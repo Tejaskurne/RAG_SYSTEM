@@ -18,7 +18,7 @@ WORKDIR /app
 
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip "setuptools>=84.1.0" \
- && pip install --no-cache-dir torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir torch==2.9.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install --no-cache-dir -r requirements.txt
 
 COPY backend/app ./app

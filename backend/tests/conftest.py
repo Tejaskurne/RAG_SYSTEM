@@ -2,9 +2,17 @@ import os
 import shutil
 from pathlib import Path
 
-TEST_DB_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://rag:rag@db:5432/rag_test"
+from sqlalchemy.engine import make_url
+
+# Reuse the configured password and host; only the database name changes.
+_base_url = make_url(
+    os.environ.get(
+        "DATABASE_URL", "postgresql+psycopg://rag:rag@db:5432/rag"
+    )
 )
+TEST_DB_URL = os.environ.get("TEST_DATABASE_URL") or _base_url.set(
+    database="rag_test"
+).render_as_string(hide_password=False)
 STORAGE_DIR = "/tmp/rag-test-storage"
 
 os.environ["DATABASE_URL"] = TEST_DB_URL
@@ -18,7 +26,6 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from sqlalchemy.engine import make_url
 
 _url = make_url(TEST_DB_URL)
 _admin_dsn = (
